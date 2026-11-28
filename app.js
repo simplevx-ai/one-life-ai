@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const APP_VERSION = '0.19.0';
+const APP_VERSION = '0.20.0';
 const STATUSES = ['접수', '견적', '예약', '완료', '취소'];
 const METHODS = ['계좌이체', '현금', '카드', '기타'];
 const PHOTO_KINDS = ['시공 전', '시공 후', '기타', '고객 사진'];
@@ -187,6 +187,7 @@ const routes = [
   // 연락처·단체 문자 (contacts.js), 블로그 자동 작성 (blogauto.js)
   [/^#\/contacts$/, 'home', viewContacts],
   [/^#\/blogauto$/, 'home', viewBlogAuto],
+  [/^#\/shorts$/, 'home', viewShorts], // 짧은 영상 (shorts.js)
   // 마케팅 (mkt.js)
   [/^#\/mkt$/, 'home', viewMkt],
   [/^#\/mktnew$/, 'home', viewMktNew],
@@ -383,6 +384,7 @@ async function viewHome() {
         <a class="tile" href="#/mkt"><i>📣</i>마케팅</a>
         <a class="tile" href="#/contacts"><i>📇</i>연락처·단체 문자</a>
         <a class="tile" href="#/blogauto"><i>✍️</i>블로그 자동 작성</a>
+        <a class="tile" href="#/shorts"><i>🎬</i>짧은 영상</a>
       </div>
     </div>
     <div class="muted" style="text-align:center">v${APP_VERSION} · 데이터는 이 폰에 저장${sheetOn ? ' · 구글 시트 동기화 켜짐' : ''}</div>`;

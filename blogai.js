@@ -107,15 +107,19 @@ function baAutoUI(box, cfg, getKw) {
   const st = { n: 6, min: 1500, mode: cfg.autoMode === 'draft' ? 'draft' : 'publish' }; // 기본: 바로 공개(2026-11-28 사용자 지정)
   // 여러 블로그(다른 계정 블로그에 관리자로 초대받아 수락한 것 포함)
   let blogs = Array.isArray(cfg.blogs) && cfg.blogs.length ? cfg.blogs : (cfg.bloggerId ? [{ id: cfg.bloggerId, name: '기본 블로그', url: '', topic: cfg.infoTopic || '생활 꿀팁', category: '생활꿀팁' }] : []);
-  let selId = cfg.autoBlog && blogs.some((b) => b.id === cfg.autoBlog) ? cfg.autoBlog : (blogs[0] || {}).id || '';
-  const cur = () => blogs.find((b) => b.id === selId) || null;
-  const keep = async () => { const c = await getSetting('blogAuto', {}); await setSetting('blogAuto', { ...c, blogs, autoBlog: selId }); };
+  // 티스토리: 오픈 API 종료(2024-02) → 앱이 글·그림을 만들고, 서식 복사 + 글쓰기 화면 열기(반자동)
+  const ts = { id: 'tistory', name: '📝 티스토리 (반자동)', url: '', topic: cfg.tsTopic || cfg.infoTopic || '', category: cfg.tsCat || '', addr: cfg.tsAddr || '' };
+  let selId = cfg.autoBlog === 'tistory' ? 'tistory' : (cfg.autoBlog && blogs.some((b) => b.id === cfg.autoBlog) ? cfg.autoBlog : (blogs[0] || {}).id || 'tistory');
+  const cur = () => (selId === 'tistory' ? ts : blogs.find((b) => b.id === selId) || null);
+  const keep = async () => { const c = await getSetting('blogAuto', {}); await setSetting('blogAuto', { ...c, blogs, autoBlog: selId, tsTopic: ts.topic, tsCat: ts.category, tsAddr: ts.addr }); };
+  const tsUrl = async () => { let a = ts.addr || (await getSetting('mkt', {})).tistory || ''; a = String(a).replace(/^https?:\/\//, '').replace(/\.tistory\.com.*$/, '').replace(/\/.*$/, '').trim(); return a ? `https://${a}.tistory.com/manage/newpost` : 'https://www.tistory.com/'; };
   box.innerHTML = `<div class="muted" style="font-size:13px">사진 없이 <b>주제(대표 키워드)만</b> 넣으면 클라우드플레어 AI가 글(최소 1,500자)과 그림(5~10장, 'AI 생성 이미지' 표시)을 만들어 <b>구글 블로그</b>에 올립니다. 1~4분 걸립니다. 그림은 구글 드라이브 'ONE LIFE 블로그 그림' 폴더에 저장됩니다.</div>
     <label>올릴 블로그</label><div style="display:flex;gap:6px"><select id="auBlog" style="flex:1"></select><button class="btn" id="auLoad" type="button">🔄 불러오기</button></div>
     <div class="grid2"><div><label>이 블로그 주제</label><input id="auBTopic" placeholder="예: 생활 꿀팁·집 관리"></div><div><label>카테고리(라벨)</label><input id="auBCat" placeholder="예: 생활꿀팁"></div></div>
+    <div id="auTsBox" style="display:none"><label>티스토리 주소</label><input id="auTsAddr" placeholder="예: myblog (myblog.tistory.com)"><div class="muted" style="font-size:12px">티스토리는 자동 발행 통로(오픈 API)가 2024년 2월에 닫혀서, 앱이 글·그림을 만든 뒤 <b>📋 서식 복사 + 글쓰기 열기</b> → 본문에 붙여넣기 → 제목·태그 넣고 발행(약 1분) 순서로 합니다.</div></div>
     <div class="muted" style="font-size:12px">다른 계정 블로그는 그 블로그 설정 → 권한 → '블로그 관리자 및 작성자' → 초대에 이 계정을 <b>관리자</b>로 넣고, 받은 초대 메일에서 수락한 뒤 🔄 불러오기를 누르세요.</div>
     <div class="grid2" style="margin-top:6px"><div><label>그림 수</label><select id="auN">${[5, 6, 7, 8, 9, 10].map((n) => `<option${n === 6 ? ' selected' : ''}>${n}</option>`).join('')}</select></div><div><label>최소 글자 수</label><input id="auMin" type="number" inputmode="numeric" value="1500" min="1500" step="100"></div></div>
-    <label>올리는 방식</label><div class="chips" id="auMode"><button class="chip${st.mode === 'publish' ? ' on' : ''}" data-m="publish">🚀 바로 공개</button><button class="chip${st.mode === 'draft' ? ' on' : ''}" data-m="draft">📝 임시저장(확인 후 공개)</button></div>
+    <label id="auModeL">올리는 방식</label><div class="chips" id="auMode"><button class="chip${st.mode === 'publish' ? ' on' : ''}" data-m="publish">🚀 바로 공개</button><button class="chip${st.mode === 'draft' ? ' on' : ''}" data-m="draft">📝 임시저장(확인 후 공개)</button></div>
     <button class="btn primary block" id="auGo" type="button" style="margin-top:8px;font-size:17px;padding:12px">⚡ 자동으로 글·그림 만들고 올리기</button><div id="auOut"></div>
     <details style="margin-top:10px"><summary><b>📅 여러 주제 예약 (30분마다 1편씩 바로 공개)</b></summary>
       <div class="muted" style="font-size:12px;margin-top:4px">한 줄에 주제 하나. 고른 블로그로 예약되고, 블로그가 여럿이면 번갈아 올립니다. 클라우드플레어 하루 무료 한도(오전 9시 초기화)에 걸리면 다음 차례에 이어서 합니다.</div>
@@ -123,19 +127,25 @@ function baAutoUI(box, cfg, getKw) {
       <div class="grid2" style="margin-top:6px"><button class="btn primary" id="auQGo" type="button">예약 추가</button><button class="btn" id="auQSt" type="button">진행 현황</button></div>
       <div id="auQOut"></div></details>`;
   const fillBlogs = () => {
-    box.querySelector('#auBlog').innerHTML = blogs.length ? blogs.map((b) => `<option value="${esc(b.id)}"${b.id === selId ? ' selected' : ''}>${esc(b.name || b.id)}${b.url ? ' · ' + esc(b.url.replace(/^https?:\/\//, '').replace(/\/$/, '')) : ''}</option>`).join('') : '<option value="">(블로그 없음 — 🔄 불러오기)</option>';
-    const c = cur(); box.querySelector('#auBTopic').value = c ? c.topic || '' : ''; box.querySelector('#auBCat').value = c ? c.category || '' : '';
+    box.querySelector('#auBlog').innerHTML = (blogs.length ? '' : '<option value="" disabled>(구글 블로그 없음 — 🔄 불러오기)</option>') + [...blogs, ts].map((b) => `<option value="${esc(b.id)}"${b.id === selId ? ' selected' : ''}>${esc(b.name || b.id)}${b.url ? ' · ' + esc(b.url.replace(/^https?:\/\//, '').replace(/\/$/, '')) : ''}</option>`).join('');
+    const c = cur(), isTs = selId === 'tistory';
+    box.querySelector('#auBTopic').value = c ? c.topic || '' : ''; box.querySelector('#auBCat').value = c ? c.category || '' : '';
+    box.querySelector('#auTsBox').style.display = isTs ? '' : 'none'; box.querySelector('#auTsAddr').value = ts.addr;
+    box.querySelector('#auMode').style.display = box.querySelector('#auModeL').style.display = isTs ? 'none' : '';
+    box.querySelector('#auGo').textContent = isTs ? '⚡ 티스토리용 글·그림 만들기' : '⚡ 자동으로 글·그림 만들고 올리기';
   };
   fillBlogs();
+  getSetting('mkt', {}).then((m) => { if (!ts.addr && m.tistory) { ts.addr = String(m.tistory).replace(/^https?:\/\//, '').replace(/\.tistory\.com.*$/, ''); if (selId === 'tistory') box.querySelector('#auTsAddr').value = ts.addr; } });
   box.querySelector('#auBlog').onchange = async (e) => { selId = e.target.value; fillBlogs(); await keep(); };
   ['#auBTopic', '#auBCat'].forEach((s) => { box.querySelector(s).onchange = async () => { const c = cur(); if (!c) return; c.topic = box.querySelector('#auBTopic').value.trim(); c.category = box.querySelector('#auBCat').value.trim(); await keep(); }; });
+  box.querySelector('#auTsAddr').onchange = async (e) => { ts.addr = e.target.value.trim().replace(/^https?:\/\//, '').replace(/\.tistory\.com.*$/, ''); await keep(); };
   box.querySelector('#auLoad').onclick = async () => {
     const b = box.querySelector('#auLoad'); b.disabled = true;
     try {
       const d = await callSheet('listBlogs', {}); if (!d.ok) throw new Error(d.error || '실패');
       const old = Object.fromEntries(blogs.map((x) => [x.id, x]));
       blogs = (d.blogs || []).map((x) => ({ id: x.id, name: x.name, url: x.url, topic: (old[x.id] || {}).topic || (x.id === cfg.bloggerId ? cfg.infoTopic || '생활 꿀팁' : ''), category: (old[x.id] || {}).category || (x.id === cfg.bloggerId ? '생활꿀팁' : '') }));
-      if (!blogs.some((x) => x.id === selId)) selId = (blogs[0] || {}).id || '';
+      if (selId !== 'tistory' && !blogs.some((x) => x.id === selId)) selId = (blogs[0] || {}).id || 'tistory';
       fillBlogs(); await keep(); toast(`블로그 ${blogs.length}개를 불러왔습니다`);
     } catch (e) { alert('블로그 목록을 못 불러왔습니다: ' + e.message); } finally { b.disabled = false; }
   };
@@ -143,6 +153,7 @@ function baAutoUI(box, cfg, getKw) {
   box.querySelector('#auQGo').onclick = async () => {
     const c = cur(), lines = box.querySelector('#auQ').value.split('\n').map((x) => x.trim()).filter(Boolean);
     if (!c) { alert('올릴 블로그를 먼저 고르세요(🔄 불러오기).'); return; }
+    if (c.id === 'tistory') { alert('티스토리는 자동 발행이 막혀 있어 예약은 구글 블로그만 됩니다. 티스토리는 ⚡ 버튼으로 하나씩 만들어 붙여넣어 주세요.'); return; }
     if (!lines.length) { toast('주제를 한 줄에 하나씩 넣으세요'); return; }
     try {
       const d = await callSheet('queueInfoPosts', { append: true, items: lines.map((t) => ({ topic: t, blogId: c.id, blogTopic: c.topic || '생활 꿀팁', category: c.category || '생활꿀팁', photos: 5, min: 1500, contact: cfg.contact })) });
@@ -157,11 +168,32 @@ function baAutoUI(box, cfg, getKw) {
     const topic = getKw(), out = box.querySelector('#auOut'), btn = box.querySelector('#auGo');
     if (!topic) { toast('① 칸의 대표 키워드에 글 주제를 넣으세요'); return; }
     const blog = cur(); if (!blog) { alert('올릴 블로그를 먼저 고르세요(🔄 불러오기 또는 ⚙️ 기본 정보의 구글 블로그 ID).'); return; }
+    const isTs = blog.id === 'tistory';
     btn.disabled = true; const t0 = Date.now();
-    const tick = setInterval(() => { out.innerHTML = `<div class="muted" style="margin-top:6px">⏳ 만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (글 → 그림 ${box.querySelector('#auN').value}장 → 구글 블로그)</div>`; }, 1000);
+    const tick = setInterval(() => { out.innerHTML = `<div class="muted" style="margin-top:6px">⏳ 만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (글 → 그림 ${box.querySelector('#auN').value}장 → ${isTs ? '티스토리용 정리' : '구글 블로그'})</div>`; }, 1000);
     try {
-      const d = await baLongCall('autoInfoPost', { topic, blogId: blog.id, blogTopic: blog.topic || cfg.infoTopic, category: blog.category || '생활꿀팁', contact: cfg.contact, photos: +box.querySelector('#auN').value, min: Math.max(1500, +box.querySelector('#auMin').value || 1500), mode: st.mode });
+      const d = await baLongCall('autoInfoPost', { topic, blogId: isTs ? ((blogs[0] || {}).id || cfg.bloggerId || '1') : blog.id, blogTopic: blog.topic || cfg.infoTopic, category: blog.category || '생활꿀팁', contact: cfg.contact, photos: +box.querySelector('#auN').value, min: Math.max(1500, +box.querySelector('#auMin').value || 1500), mode: isTs ? 'make' : st.mode });
       clearInterval(tick);
+      if (isTs) { // 티스토리 반자동: 복사 → 글쓰기 열기
+        const tags = String(d.tags || '').split(/[,#]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
+        out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ 티스토리용 글 완성 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${d.chars.toLocaleString()}자(공백 빼고) · 그림 ${d.images}/${d.wanted}장
+          <ol style="margin:8px 0 0 18px;padding:0;font-size:13px"><li>아래 <b>📋 본문 복사 + 글쓰기 열기</b></li><li>티스토리 본문 칸을 길게 눌러 <b>붙여넣기</b></li><li>제목·태그도 복사 버튼으로 넣고 카테고리 고르기</li><li>발행(공개) 누르기</li></ol></div>
+          <button class="btn primary block" id="tsCopy" type="button" style="margin-top:6px;font-size:16px;padding:12px">📋 본문 복사 + 티스토리 글쓰기 열기</button>
+          <div class="grid2" style="margin-top:6px"><button class="btn" id="tsTitle" type="button">제목 복사</button><button class="btn" id="tsTags" type="button">태그 복사</button></div>
+          ${d.desc ? `<button class="btn block" id="tsDesc" type="button" style="margin-top:6px">검색 설명(요약) 복사</button>` : ''}`;
+        const copyText = async (t, msg) => { try { await navigator.clipboard.writeText(t); toast(msg); } catch { prompt('복사해서 쓰세요', t); } };
+        const tsLink = await tsUrl();
+        out.insertAdjacentHTML('beforeend', `<a class="btn block" href="${esc(tsLink)}" target="_blank" rel="noopener" style="margin-top:6px">↗ 티스토리 글쓰기 화면만 열기</a>`);
+        out.querySelector('#tsCopy').onclick = async () => {
+          let ok = false; try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([d.html], { type: 'text/html' }), 'text/plain': new Blob([d.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')], { type: 'text/plain' }) })]); ok = true; } catch { /* 아래 */ }
+          toast(ok ? '본문을 서식째 복사했습니다 — 티스토리 본문에 붙여넣으세요' : '복사가 막혀 있습니다. 다시 눌러 주세요');
+          if (ok) window.open(tsLink, '_blank', 'noopener');
+        };
+        out.querySelector('#tsTitle').onclick = () => copyText(d.title, '제목을 복사했습니다');
+        out.querySelector('#tsTags').onclick = () => copyText(tags.join(','), '태그를 복사했습니다');
+        if (d.desc) out.querySelector('#tsDesc').onclick = () => copyText(d.desc, '검색 설명을 복사했습니다');
+        return;
+      }
       out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ ${d.publish ? '공개 발행' : '임시저장'} 완료 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${d.chars.toLocaleString()}자(공백 빼고) · 그림 ${d.images}/${d.wanted}장${d.images < d.wanted ? ' (일부 그림 실패)' : ''}<br><a href="${esc(d.url)}" target="_blank" rel="noopener">${d.publish ? '글 보기' : 'Blogger에서 확인·공개하기'}</a></div>`;
     } catch (e) { clearInterval(tick); out.innerHTML = `<div class="errbox" style="margin-top:6px">${esc(e.message)}</div>`; }
     finally { btn.disabled = false; }
