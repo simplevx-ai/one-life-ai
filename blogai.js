@@ -1,7 +1,25 @@
-/* 🎨 AI 그림 (ONE LIFE 블로그) — 클라우드플레어 Workers AI(FLUX.1 schnell)를 내 구글 스크립트가 대신 불러 그림을 받는다(키는 스크립트 속성에만).
+/* 🎨 AI 그림 (ONE LIFE 블로그) — 집 PC FLUX 먼저(구글 스크립트 v35 'FLUX그림' 대기열), 안 되면 클라우드플레어 Workers AI(FLUX.1 schnell)를 내 구글 스크립트가 대신 불러 그림을 받는다(키는 스크립트 속성에만).
  * 실제 현장 사진처럼 보이게 쓰지 않도록 기본으로 그림 구석에 'AI 생성 이미지' 표시를 넣고, 글 요청문에도 참고 그림이라고 알린다. */
+// v0.21.0 (2026-12-06): 집 PC FLUX 먼저(무료·한도 없음, Claude가 두 번 확인) → 꺼져 있거나 빠지면 클라우드플레어
+async function baFluxWait(jobId, ms = 300000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    await new Promise((r) => setTimeout(r, 6000));
+    let g; try { g = await callSheet('fluxGet', { id: jobId }); } catch { continue; }
+    if (g.status === '완료' && g.image) return g;
+    if (g.status === '실패' || g.status === '취소') return null;
+  }
+  try { await callSheet('fluxGet', { id: jobId, cancel: true }); } catch { /* 무시 */ }
+  return null;
+}
 async function baAiImage(prompt, label = true) {
-  const d = await callSheet('aiImage', { prompt, steps: 6 });
+  let d = null;
+  try {
+    const q = await callSheet('aiImage', { prompt, steps: 6, flux: true });
+    if (q.pending && q.jobId) { toast('집 PC FLUX로 그리는 중(1~4분)'); d = await baFluxWait(q.jobId); if (!d) toast('FLUX 그림이 확인에서 빠져 클라우드플레어로 다시 그립니다'); }
+    else if (q.image) d = q;
+  } catch { d = null; }
+  if (!d) d = await callSheet('aiImage', { prompt, steps: 6 });
   const bin = Uint8Array.from(atob(d.image), (c) => c.charCodeAt(0));
   let blob = new Blob([bin], { type: d.mime || 'image/jpeg' });
   if (!label) return blob;
@@ -22,7 +40,7 @@ function baAiUI(box, cfg, onSaved) {
   box.innerHTML = `<div class="muted" style="font-size:13px">정보형 글(고르는 법·주의할 점)의 대표 그림이나 설명 그림용입니다. <b>시공 후기에는 실제 사진</b>을 쓰세요. 그림 구석에 'AI 생성 이미지' 표시가 들어가고, 글 요청문에도 참고 그림이라고 알립니다. 영어로 쓰면 더 잘 그립니다.</div>
     <textarea id="aiP" rows="3" placeholder="예: A close-up of a new fine-mesh insect screen on an apartment window, bright daylight, no text"></textarea>
     <div class="grid2" style="margin-top:6px"><button class="btn small" id="aiEx" type="button">예시 넣기</button><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="aiLb" checked style="width:auto"> 'AI 생성 이미지' 표시</label></div>
-    <button class="btn primary block" id="aiGo" type="button" style="margin-top:6px">🎨 그림 만들기 (10~30초)</button><div id="aiOut"></div>`;
+    <button class="btn primary block" id="aiGo" type="button" style="margin-top:6px">🎨 그림 만들기 (집 PC FLUX 1~4분, 꺼져 있으면 10~30초)</button><div id="aiOut"></div>`;
   box.querySelector('#aiEx').onclick = () => { box.querySelector('#aiP').value = baAiExample(cfg); };
   box.querySelector('#aiGo').onclick = async () => {
     const p = box.querySelector('#aiP').value.trim(), out = box.querySelector('#aiOut'), btn = box.querySelector('#aiGo');
@@ -172,8 +190,12 @@ function baAutoUI(box, cfg, getKw) {
     btn.disabled = true; const t0 = Date.now();
     const tick = setInterval(() => { out.innerHTML = `<div class="muted" style="margin-top:6px">⏳ 만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (글 → 그림 ${box.querySelector('#auN').value}장 → ${isTs ? '티스토리용 정리' : '구글 블로그'})</div>`; }, 1000);
     try {
-      const d = await baLongCall('autoInfoPost', { topic, blogId: isTs ? ((blogs[0] || {}).id || cfg.bloggerId || '1') : blog.id, blogTopic: blog.topic || cfg.infoTopic, category: blog.category || '생활꿀팁', contact: cfg.contact, photos: +box.querySelector('#auN').value, min: Math.max(1500, +box.querySelector('#auMin').value || 1500), mode: isTs ? 'make' : st.mode });
+      const d = await baLongCall('autoInfoPost', { topic, blogId: isTs ? ((blogs[0] || {}).id || cfg.bloggerId || '1') : blog.id, blogTopic: blog.topic || cfg.infoTopic, category: blog.category || '생활꿀팁', contact: cfg.contact, photos: +box.querySelector('#auN').value, min: Math.max(1500, +box.querySelector('#auMin').value || 1500), mode: isTs ? 'make' : st.mode, flux: !isTs });
       clearInterval(tick);
+      if (d.pending) { // v0.21.0: 그림은 집 PC FLUX가 그리는 중 → 서버가 다 되면(최대 25분) 자동으로 올림
+        out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ 글 완성 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${Number(d.chars || 0).toLocaleString()}자(공백 빼고) · 그림 ${d.wanted}장은 <b>집 PC FLUX</b>가 그리고 두 번 확인하는 중이에요.<br>보통 10~25분 뒤 자동으로 ${d.publish ? '공개 발행' : '임시저장'}됩니다. 빠진 그림은 클라우드플레어로 채워요.<br><span class="muted">결과: 시트 '발행대기' 탭</span></div>`;
+        return;
+      }
       if (isTs) { // 티스토리 반자동: 복사 → 글쓰기 열기
         const tags = String(d.tags || '').split(/[,#]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
         out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ 티스토리용 글 완성 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${d.chars.toLocaleString()}자(공백 빼고) · 그림 ${d.images}/${d.wanted}장
