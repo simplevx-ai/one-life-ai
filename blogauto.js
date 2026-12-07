@@ -510,7 +510,7 @@ async function viewBlogAuto() {
           <button class="btn" data-copy="tags" data-k="${k}" type="button">태그 복사</button><button class="btn primary" data-write="${k}" type="button">✏️ 글쓰기 화면 열기</button></div>
         ${x.img ? `<div class="muted" style="font-size:12px;margin-top:6px">대표 그림 제안: ${esc(x.img)}</div><button class="btn block" data-aiimg="${k}" type="button" style="margin-top:4px">🎨 이 대표 그림 만들어 사진에 넣기</button>` : ''}
         ${k !== 'blogger' ? `<button class="btn primary block" data-rich="${k}" type="button" style="margin-top:6px">🎨 본문 서식 복사 (글꼴·색·줄바꿈 그대로)</button>` : ''}
-        ${k === 'blogger' ? `<button class="btn primary block" data-post="${k}" type="button" style="margin-top:6px">🔵 구글 블로그에 임시저장으로 올리기${photos.length ? ` (사진 ${photos.length}장 포함)` : ''}</button><div class="muted" style="font-size:12px">${photos.length ? '[사진n] 자리에 이 글 사진(AI 그림 포함)이 같이 올라갑니다(시트 스크립트 v38부터). Blogger 편집 화면에서 실제 사진으로 바꾸고 \'게시\'를 눌러 공개하세요.' : '사진이 없어 [사진n] 자리만 남습니다. Blogger 편집 화면에서 사진을 넣고 \'게시\'를 눌러 공개하세요.'}</div>` : ''}
+        ${k === 'blogger' ? `<button class="btn primary block" data-post="${k}" type="button" style="margin-top:6px">🔵 구글 블로그에 임시저장으로 올리기${photos.length ? ` (사진 ${photos.length}장 포함)` : ''}</button><div class="muted" style="font-size:12px">${photos.length ? '[사진n] 자리에 이 글 사진(AI 그림 포함)이 같이 올라갑니다. Blogger 편집 화면에서 실제 사진으로 바꾸고 \'게시\'를 눌러 공개하세요.' : '사진이 없어 [사진n] 자리만 남습니다. Blogger 편집 화면에서 사진을 넣고 \'게시\'를 눌러 공개하세요.'}</div>` : ''}
         ${k === 'naver' ? '<div class="muted" style="font-size:12px;margin-top:4px">네이버 글쓰기에서 [사진n] 자리마다 같은 번호 사진을 넣으세요. 태그는 본문 아래 태그 칸에.</div>' : ''}</div>`; }).join('')
       + (parsed.check && parsed.check.body ? `<div class="card" style="border:2px solid #C98A00"><h2>🔎 점검표·확인 필요</h2><div class="muted" style="font-size:12px">글에는 들어가지 않습니다. X·아니오·확인 필요가 있으면 고친 뒤 발행하세요.</div><pre style="white-space:pre-wrap;font-size:13px;margin-top:6px">${esc(parsed.check.body)}</pre></div>` : '');
     const val = (k, f) => $(`#baOut [data-k="${k}"][data-f="${f}"]`).value;
@@ -533,12 +533,12 @@ async function viewBlogAuto() {
         p.disabled = true; p.textContent = '올리는 중…';
         try {
           const tags = val('blogger', 'tags').split(/[,#]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
-          // v0.24.0: 이 글 사진(AI 그림 포함)을 [사진n] 자리에 같이 올림 — 스크립트 v38 이상만(옛 스크립트면 자리 글자만)
+          // v0.24.0: 이 글 사진(AI 그림 포함)을 [사진n] 자리에 같이 올림 — 스크립트가 blogImgs(12-08 배포 버전 33)일 때만(옛 스크립트면 자리 글자만)
           let body = val('blogger', 'body'), imgs = [];
           const used = [...new Set((body.match(/\[사진\s*(\d+)\]/g) || []).map((x) => +x.replace(/\D/g, '')))].filter((n) => photos[n - 1]);
           if (used.length) {
-            let ver = 0; try { ver = (await callSheet('ping')).version || 0; } catch { /* 무시 */ }
-            if (ver >= 38) {
+            let can = false; try { can = !!(await callSheet('ping')).blogImgs; } catch { /* 무시 */ }
+            if (can) {
               p.textContent = `사진 ${used.length}장 준비 중…`;
               for (const n of used.slice(0, 10)) {
                 const ph = photos[n - 1]; let b; try { b = await shrink(ph.blob, 1200, 0.82); } catch { b = ph.blob; }
@@ -547,7 +547,7 @@ async function viewBlogAuto() {
               }
               body = body.split('\n').map((l) => { const m = l.trim().match(/^\[사진\s*(\d+)\]\s*(.*)$/); return m && imgs.some((x) => x.n === +m[1]) ? `@@IMG${m[1]}@@${m[2] ? '\n' + m[2] : ''}` : l; }).join('\n');
               p.textContent = '올리는 중…';
-            } else toast('시트 스크립트가 v38보다 옛것이라 사진은 빼고 올립니다');
+            } else toast('시트 스크립트가 옛 버전이라 사진은 빼고 올립니다');
           }
           const d = await callSheet('blogger', { blogId: cfg.bloggerId, title: val('blogger', 'title'), html: baRich(body, 'blogger'), labels: tags, imgs });
           p.textContent = `✅ 임시저장 완료${d.imgs ? ` (사진 ${d.imgs}장)` : ''} — Blogger에서 확인`; if (d.url) window.open(d.url, '_blank', 'noopener');
