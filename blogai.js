@@ -12,11 +12,11 @@ async function baFluxWait(jobId, ms = 300000) {
   try { await callSheet('fluxGet', { id: jobId, cancel: true }); } catch { /* 무시 */ }
   return null;
 }
-async function baAiImage(prompt, label = true) {
+async function baAiImage(prompt, label = true, quiet = false) {
   let d = null;
   try {
     const q = await callSheet('aiImage', { prompt, steps: 6, flux: true });
-    if (q.pending && q.jobId) { toast('집 PC FLUX로 그리는 중(1~4분)'); d = await baFluxWait(q.jobId); if (!d) toast('FLUX 그림이 확인에서 빠져 클라우드플레어로 다시 그립니다'); }
+    if (q.pending && q.jobId) { if (!quiet) toast('집 PC FLUX로 그리는 중(1~4분)'); d = await baFluxWait(q.jobId); if (!d && !quiet) toast('FLUX 그림이 확인에서 빠져 클라우드플레어로 다시 그립니다'); }
     else if (q.image) d = q;
   } catch { d = null; }
   if (!d) d = await callSheet('aiImage', { prompt, steps: 6 });
@@ -30,6 +30,36 @@ async function baAiImage(prompt, label = true) {
   g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(img.width - w - fs / 2, img.height - fs * 2, w, fs * 1.6);
   g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(txt, img.width - w, img.height - fs * 1.2);
   return new Promise((res) => cv.toBlob((b) => res(b || blob), 'image/jpeg', 0.9));
+}
+/* 📷 사진 기본 = AI 그림 (v0.24.0, 2026-12-08 사장님 "사진은 기본 AI로, 임시저장해 두면 내가 수정")
+ * 실제 사진을 안 넣은 글은 Claude가 [사진1]~[사진6] 자리와 ===그림=== 영어 설명을 주고, 앱이 그 자리마다 AI 그림을 만들어
+ * 이 글 사진(임시저장)에 순서대로 넣는다. 사장님이 나중에 실제 사진으로 바꾼다. 그림에는 'AI 생성 이미지' 표시가 들어간다. */
+const BA_AI_SLOTS = 6;
+const baAiOn = (cfg) => cfg.aiPhotos !== false; // 기본 켜짐
+const baAiPhotoRule = (n = BA_AI_SLOTS) => `사진 자리 [사진1]~[사진${n}]을 글 흐름에 맞는 문단 바로 아래에 하나씩 넣습니다(한곳에 몰아 넣지 않기). 이 자리는 앱이 AI 그림으로 먼저 채우고 사장님이 나중에 실제 사진으로 바꿉니다. 사진 바로 아래 설명 1문장은 그 자리에 들어갈 장면을 쓰고 끝에 '(AI 생성 이미지)'를 붙입니다. '직접 찍은 사진'·'현장 사진'이라고 쓰지 않습니다.`;
+const baAiPicBlock = () => `맨 끝에 '===그림===' 구분선을 넣고, 그 아래에 본문에 쓴 사진 번호마다 '사진n: 영어 그림 설명 한 문장'을 한 줄씩 씁니다. 그 문단 내용과 맞게, 한국 아파트·현장 느낌의 자연스러운 사진처럼, 끝에 'no text, no logo, no watermark, no people faces'. (앱이 이 줄로 그림을 그리고 글에는 넣지 않음)`;
+// ===그림=== 아래 '사진3: …' 줄 → {3: '…'}
+function baPicList(body) {
+  const out = {};
+  String(body || '').split('\n').forEach((l) => { const m = l.replace(/\*\*/g, '').match(/^\s*[-*•]?\s*\[?\s*사진\s*(\d+)\s*\]?\s*[:：]\s*(.+)$/); if (m && +m[1] >= 1 && +m[1] <= 12) out[+m[1]] = m[2].trim(); });
+  return out;
+}
+// 그림을 못 만든 자리 — 번호가 밀리지 않게 회색 자리 그림을 넣는다
+function baSlotPlaceholder(n) {
+  const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 800; const g = cv.getContext('2d');
+  g.fillStyle = '#E9ECEF'; g.fillRect(0, 0, 1200, 800); g.fillStyle = '#868E96'; g.font = 'bold 56px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(`사진${n} 자리 — 실제 사진 넣기`, 600, 400);
+  return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.85));
+}
+// 사진 자리마다 AI 그림 만들기(집 PC FLUX 먼저, 안 되면 클라우드플레어). onEach(n, blob, ok)로 하나씩 알려 준다.
+async function baAiFill(pics, onEach) {
+  const ns = Object.keys(pics).map(Number).sort((a, b) => a - b);
+  await Promise.all(ns.map(async (n) => {
+    let blob = null;
+    try { blob = await baAiImage(pics[n], true, true); } catch { blob = null; }
+    await onEach(n, blob || await baSlotPlaceholder(n), !!blob);
+  }));
+  return ns.length;
 }
 // 업종으로 만드는 영문 예시(FLUX는 영어 문장을 더 잘 알아듣는다)
 function baAiExample(cfg) {
@@ -66,7 +96,7 @@ function baPromptInfo(cfg, d, rules) {
 - 1,800~2,800자. 소제목 4~6개('## '). 첫 2~3줄에 검색한 사람이 궁금한 답을 바로 씁니다(결론 먼저).
 - 제목: 대표 키워드를 앞쪽에, 내용과 정확히 맞게 25~35자. 낚시·과장 제목 금지.
 - 줄바꿈: 한 줄에 한 문장, 2~3문장마다 빈 줄. 핵심 문장은 소제목마다 1개만 **굵게**, 꼭 알아둘 것은 '💡 '나 '⚠️ '로 시작하는 한 줄.
-- 표 1개(비교·정리), 체크리스트 1개, 끝에 자주 묻는 질문 3개.${d.n ? ` 사진 자리 [사진1]~[사진${d.n}]을 알맞은 곳에.` : ' 사진이 없으면 [사진: 넣으면 좋은 사진 설명] 자리를 2~3개 제안.'}
+- 표 1개(비교·정리), 체크리스트 1개, 끝에 자주 묻는 질문 3개.${d.n ? ` 사진 자리 [사진1]~[사진${d.n}]을 알맞은 곳에.` : d.aiAuto ? ' ' + baAiPhotoRule() : ' 사진이 없으면 [사진: 넣으면 좋은 사진 설명] 자리를 2~3개 제안.'}
 - 마지막 줄 '태그:' 뒤에 # 태그 8~12개.`,
     tistory: `===티스토리===
 - 구글 검색용 2,500~3,500자. 첫 문단 2~3줄에 답(결론). 소제목 '## ' 5~7개, 표 1개, 자주 묻는 질문 4~5개.
@@ -83,7 +113,7 @@ function baPromptInfo(cfg, d, rules) {
 - 블로그 주제: ${cfg.infoTopic || '(확인 필요)'} (한 블로그·카테고리는 한 주제로 꾸준히)
 - 이번 글 주제·대표 키워드: ${d.kw || '(메모를 보고 검색량이 있을 만한 구체적인 키워드 하나를 정해 첫 줄에 알려 주세요)'}
 - 참고할 사실·메모: ${d.memo || '(없음)'}
-- 첨부 그림·사진: ${d.n}장${aiNote}
+- 첨부 그림·사진: ${d.n ? d.n + '장' : d.aiAuto ? `없음 → [사진1]~[사진${BA_AI_SLOTS}]은 AI 그림으로 채움(아래 ===그림===)` : '0장'}${aiNote}
 - 말투: 친절하고 정확한 존댓말, 과장 없이
 
 [정보 글 — 꼭 지킬 것]
@@ -102,7 +132,7 @@ ${baRuleText(rules, d.chans)}${rules && rules.monetize ? `\n[광고 수익 정�
 [채널별 형식 — 아래 구분선 그대로, 이 순서로만 답하세요]
 ${chans.map(([k]) => one(k)).join('\n\n')}
 
-각 구분선 다음 줄은 '제목: …'으로 시작하고, 그다음 줄부터 본문입니다. 설명이나 인사말은 쓰지 마세요.`;
+각 구분선 다음 줄은 '제목: …'으로 시작하고, 그다음 줄부터 본문입니다. 설명이나 인사말은 쓰지 마세요.${d.aiAuto ? '\n' + baAiPicBlock() : ''}`;
 }
 
 /* ⚡ 정보형 완전 자동: 주제만 넣으면 구글 스크립트가 클라우드플레어 AI로 글(1,500자 이상)·그림(5~10장)을 만들어 구글 블로그에 올린다.

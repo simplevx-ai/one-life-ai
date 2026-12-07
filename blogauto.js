@@ -170,10 +170,10 @@ const BA_PRESETS = [
       "제목 맨 앞은 지역+작업 키워드, 뒤에는 단지명·망 소재·창 종류처럼 그 현장만의 정보. 제목에 같은 낱말 두 번 금지('방충망'은 한 번만).",
       '실제로 들은 고객 말이 메모에 없으면 따옴표 인용을 쓰지 않습니다.',
       '아래 [방충망 기본 지식] 범위 안에서만 설명하고, 제품명·가격·시간은 메모에 있을 때만 씁니다.'],
-    help: '고른 종류의 글 뼈대와 방충망 기본 지식(망 종류·메쉬·모헤어·롤방충망·안전)이 요청문에 들어갑니다. ②③⑤⑥은 사진 없이도 쓸 수 있어요(찍을 사진을 제안해 줌). ⑥ 상품 소개는 📋 양식을 넣고 채우세요. 지난 글 제목도 같이 넘겨 같은 틀이 반복되지 않게 합니다.' },
+    help: '고른 종류의 글 뼈대와 방충망 기본 지식(망 종류·메쉬·모헤어·롤방충망·안전)이 요청문에 들어갑니다. 사진 없이 쓰면 사진 자리를 AI 그림으로 채워 임시저장해요(나중에 실제 사진으로 교체). ⑥ 상품 소개는 📋 양식을 넣고 채우세요. 지난 글 제목도 같이 넘겨 같은 틀이 반복되지 않게 합니다.' },
   { id: 'tv', test: /tv|티비|티브이|벽걸이/i, icon: '📺', name: '벽걸이TV', types: BA_TV, know: BA_TV_KNOW,
     common: BA_TV_COMMON_RULES,
-    help: '고른 종류의 글 뼈대와 벽걸이TV 기본 지식(이전설치·무타공·벽 종류·브라켓·선 정리)이 요청문에 들어갑니다. ②③은 사진 없이도 쓸 수 있어요. 📋 양식을 넣고 채우면 그 값만 사실로 씁니다. 제목 후보 3개와 점검표도 같이 받습니다.' },
+    help: '고른 종류의 글 뼈대와 벽걸이TV 기본 지식(이전설치·무타공·벽 종류·브라켓·선 정리)이 요청문에 들어갑니다. 사진 없이 쓰면 사진 자리를 AI 그림으로 채워 임시저장해요(나중에 실제 사진으로 교체). 📋 양식을 넣고 채우면 그 값만 사실로 씁니다. 제목 후보 3개와 점검표도 같이 받습니다.' },
 ];
 /* 사장님 필수 규칙(12-08): 글 중간이나 끝에 고객 후기 1~2줄, 마지막에 Q&A 2개 — 모든 시공 블로그 글(정보·조회수형 제외) */
 const BA_MUST = `[꼭 넣을 것 — 모든 글]
@@ -208,7 +208,8 @@ function baPrompt(cfg, d, rules) {
   if (d.kind === 'info') return baPromptInfo(cfg, d, rules); // 정보·조회수형(애드센스·애드포스트)
   const chans = BA_CH.filter(([k]) => d.chans.includes(k));
   const pre = baPreset(cfg), scr = baType(pre, d.sk);
-  const photoRule = d.n ? `사진 자리 [사진1]~[사진${d.n}]을 모두 쓰고, 사진마다 바로 아래 1~2문장으로 사진에 실제로 보이는 것만 설명.` : `첨부 사진이 없으니 사장님이 찍어 넣을 자리를 [사진 제안: 찍을 장면] 형식으로 5~8개 넣기.`;
+  const photoRule = d.n ? `사진 자리 [사진1]~[사진${d.n}]을 모두 쓰고, 사진마다 바로 아래 1~2문장으로 사진에 실제로 보이는 것만 설명.` : d.aiAuto ? baAiPhotoRule() : `첨부 사진이 없으니 사장님이 찍어 넣을 자리를 [사진 제안: 찍을 장면] 형식으로 5~8개 넣기.`;
+  const subPhoto = !d.n && d.aiAuto ? ` 사진 번호는 네이버와 같은 [사진1]~[사진${BA_AI_SLOTS}] 중에서 골라 씁니다(같은 AI 그림을 씀).` : '';
   const one = (k) => ({
     naver: `===네이버===
 - ${scr?.len || pre?.len || '1,500~2,500자'}. ${scr?.heads || '소제목 3~5개(짧은 문장형)'}. ${photoRule}
@@ -221,12 +222,12 @@ function baPrompt(cfg, d, rules) {
     tistory: `===티스토리===
 - 구글 검색용 정보형 글. 2,000~3,000자. 첫 문단 2~3줄에 결론(무엇이 문제였고 어떻게 해결했는지).
 - 소제목은 '## '로 4~6개. 비교나 정리가 필요한 곳에 표 1개(마크다운 표). 고객 후기 1~2줄(아래 [꼭 넣을 것])과 끝에 Q&A 2개.
-- 사진 자리 [사진n]은 필요한 곳에만 4~8개.
+- 사진 자리 [사진n]은 필요한 곳에만 4~8개.${subPhoto}
 - 제목 바로 다음 줄에 '검색 설명: …'(대표 키워드가 들어간 120자 이내, 무엇을 알 수 있는지), 그다음 줄에 '주소: …'(영문 소문자·숫자·하이픈 3~6단어, 예: window-screen-replacement-suseong).
 - 마지막 줄 '태그:' 뒤에 쉼표로 5~8개.`,
     blogger: `===구글===
 - 티스토리와 같은 정보형이지만 1,500~2,500자로 짧게, 내용은 겹치지 않게 다른 각도(예: 고르는 법·주의할 점 중심)로.
-- 소제목은 '## '로 3~5개. 사진 자리 [사진n] 3~6개. 고객 후기 1~2줄과 끝에 Q&A 2개.
+- 소제목은 '## '로 3~5개. 사진 자리 [사진n] 3~6개.${subPhoto} 고객 후기 1~2줄과 끝에 Q&A 2개.
 - 제목 바로 다음 줄에 '검색 설명: …'(120자 이내), 그다음 줄에 '주소: …'(영문 슬러그).
 - 마지막 줄 '태그:' 뒤에 쉼표로 5개 안팎.`,
   }[k]);
@@ -238,7 +239,7 @@ function baPrompt(cfg, d, rules) {
 - 네이버 카테고리: ${cfg.cat || '(확인 필요)'} / 목표: ${cfg.goal}
 - 대표 키워드: ${d.kw || '(사진과 메모를 보고 [지역]+[작업] 모양으로 하나 정해 첫 줄에 알려 주세요)'}
 - 오늘 작업 메모: ${d.memo || '(없음 — 사진만 보고 쓰기)'}
-- 첨부한 사진: ${d.n}장 (찍은 순서 = [사진1]~[사진${d.n}])${d.ai && d.ai.length ? `\n- [사진${d.ai.join('], [사진')}]은 AI로 만든 참고 그림입니다. 현장 사진처럼 쓰지 말고 설명 끝에 '(AI 생성 이미지)'를 붙입니다.` : ''}
+- 첨부한 사진: ${d.n ? `${d.n}장 (찍은 순서 = [사진1]~[사진${d.n}])` : d.aiAuto ? `없음 → [사진1]~[사진${BA_AI_SLOTS}]은 앱이 AI 그림으로 채워 임시저장하고, 사장님이 나중에 실제 사진으로 바꿉니다. 사진 대신 메모와 기본 지식으로 쓰고, 그림을 보고 현장 사실을 지어내지 않습니다.` : '0장'}${d.ai && d.ai.length ? `\n- [사진${d.ai.join('], [사진')}]은 AI로 만든 참고 그림입니다. 현장 사진처럼 쓰지 말고 설명 끝에 '(AI 생성 이미지)'를 붙입니다.` : ''}
 - 말투: ${cfg.tone === '전문' ? '차분하고 믿음 가는 전문가 말투(존댓말)' : '옆집 사장님처럼 편안한 존댓말, 가끔 짧은 혼잣말'}
 ${cfg.contact ? `- 문의 안내 문구: ${cfg.contact}\n` : ''}${cfg.avoid ? `- 쓰지 말 것: ${cfg.avoid}\n` : ''}${scr ? baPresetBlock(pre, scr, d) : ''}
 ${BA_MUST}
@@ -263,19 +264,20 @@ ${baRuleText(rules, d.chans)}
 [채널별 형식 — 아래 구분선 그대로, 이 순서로만 답하세요]
 ${chans.map(([k]) => one(k)).join('\n\n')}
 
-각 구분선 다음 줄은 '제목: …'으로 시작하고, 그다음 줄부터 본문입니다. 설명이나 인사말은 쓰지 마세요.${scr?.check ? `
+각 구분선 다음 줄은 '제목: …'으로 시작하고, 그다음 줄부터 본문입니다. 설명이나 인사말은 쓰지 마세요.${!d.n && d.aiAuto ? '\n' + baAiPicBlock() : ''}${scr?.check ? `
 맨 마지막에 '===점검===' 구분선을 넣고 그 아래에 ${scr.check}를 씁니다(앱이 따로 보여 주고 글에는 넣지 않음).` : ''}`;
 }
 
 /* Claude 답 → 채널별 {title, body, tags} */
 function baParse(text) {
   const out = {}, t = String(text || '').replace(/\r/g, '');
-  const re = /===\s*(네이버|티스토리|구글|점검)\s*===/g; const marks = []; let m;
-  while ((m = re.exec(t))) marks.push({ k: { 네이버: 'naver', 티스토리: 'tistory', 구글: 'blogger', 점검: 'check' }[m[1]], at: m.index, end: re.lastIndex });
-  if (!marks.length || marks.every((x) => x.k === 'check')) marks.unshift({ k: 'naver', at: 0, end: 0 });
+  const re = /===\s*(네이버|티스토리|구글|점검|그림)\s*===/g; const marks = []; let m;
+  while ((m = re.exec(t))) marks.push({ k: { 네이버: 'naver', 티스토리: 'tistory', 구글: 'blogger', 점검: 'check', 그림: 'pics' }[m[1]], at: m.index, end: re.lastIndex });
+  if (!marks.length || marks.every((x) => x.k === 'check' || x.k === 'pics')) marks.unshift({ k: 'naver', at: 0, end: 0 });
   marks.forEach((mk, i) => {
     let s = t.slice(mk.end, i + 1 < marks.length ? marks[i + 1].at : t.length).trim();
     if (mk.k === 'check') { out.check = { body: s }; return; } // 점검표·확인 필요 — 글에는 안 넣고 따로 보여 줌
+    if (mk.k === 'pics') { out.pics = { body: s, list: baPicList(s) }; return; } // 사진 자리별 AI 그림 영어 설명 — 글에는 안 넣음
     let title = ''; const tm = s.match(/^\s*(?:\*\*)?제목\s*[:：]\s*(.+)$/m);
     if (tm) { title = tm[1].replace(/\*\*/g, '').trim(); s = s.replace(tm[0], '').trim(); }
     let alts = []; const am = s.match(/^\s*(?:\*\*)?제목\s*후보\s*[:：]\s*(.+)$/m);
@@ -333,8 +335,11 @@ async function viewBlogAuto() {
       <button class="btn small" id="baForm" type="button" style="margin-top:6px;display:none">📋 이 글 종류 메모 양식 넣기</button></div>` : ''}
     <div class="card"><h2>① 사진 넣기</h2>
       <div class="muted" style="font-size:13px">찍은 순서대로 넣으세요(=[사진1], [사진2] …). 사진만 넣어도 됩니다.</div>
+      ${!photos.length && baAiOn(cfg) ? '<div class="okbox" style="font-weight:400;font-size:13px;margin-top:6px">📷 사진 기본: AI 그림 — 사진을 안 넣으면 글을 받은 뒤 사진 자리마다 AI 그림이 자동으로 들어가 이 글에 임시저장됩니다. 나중에 사진마다 [바꾸기]로 실제 사진을 넣으세요. (⚙️ 기본 정보에서 끌 수 있음)</div>' : ''}
       <input id="baFiles" type="file" accept="image/*" multiple style="margin-top:6px">
-      ${photos.length ? `<div class="photos" style="margin-top:8px">${photos.map((p, i) => `<div class="photo"><img src="${urls[i]}" alt=""><span>사진${i + 1}${p.kind === 'AI 생성' ? ' · AI' : ''}</span></div>`).join('')}</div>` : ''}
+      <input id="baRep" type="file" accept="image/*" style="display:none">
+      ${photos.length ? `<div class="photos" style="margin-top:8px">${photos.map((p, i) => `<div class="photo"><img src="${urls[i]}" alt=""><span>사진${i + 1}${p.kind === 'AI 생성' ? ' · AI' : ''}</span><button class="btn small" type="button" data-rep="${p.id}" style="position:absolute;left:4px;right:4px;bottom:4px;width:auto;font-size:11px;padding:4px 2px;min-height:0;opacity:.93">${p.kind === 'AI 생성' ? '📷 실제 사진으로' : '바꾸기'}</button></div>`).join('')}</div>
+        ${photos.some((p) => p.kind === 'AI 생성') ? `<div class="muted" style="font-size:12px;margin-top:4px">AI 그림 ${photos.filter((p) => p.kind === 'AI 생성').length}장 — 실제 사진으로 바꾸면 번호([사진n])는 그대로입니다. 바꾼 뒤 본문의 '(AI 생성 이미지)' 설명도 실제 내용으로 고치세요.</div>` : ''}` : ''}
       <details style="margin-top:8px"><summary><b>🎨 AI 그림 만들기 (클라우드플레어)</b></summary><div id="baAi"></div></details>
       <label for="baMemo">짧은 메모 (선택)</label><textarea id="baMemo" rows="3" placeholder="${esc(pre?.id === 'tv' ? '예: 범어동 아파트로 이사, 65인치 무타공, 단자함이 아래쪽이라 하단 커버' : '예: 20년 된 아파트, 방충망 삭아서 교체, 미세방충망으로')}">${esc(cur?.memo || '')}</textarea>
       <div class="grid2"><div><label for="baKw">대표 키워드 (선택)</label><input id="baKw" value="${esc(cur?.kw || '')}" placeholder="${pre?.id === 'tv' ? '예: 수성구 벽걸이티비 이전설치' : '예: 수성구 방충망 교체'}"></div><div><label for="baReg">지역 (이번 글)</label><input id="baReg" value="${esc(cur?.region || cfg.region)}"></div></div>
@@ -359,6 +364,7 @@ async function viewBlogAuto() {
       <label for="bcContact">문의 안내 문구</label><input id="bcContact" value="${esc(cfg.contact)}" placeholder="예: 견적 문의는 010-0000-0000 문자로 사진과 지역을 보내 주세요">
       <label for="bcAvoid">쓰지 말 것 (선택)</label><input id="bcAvoid" value="${esc(cfg.avoid)}" placeholder="예: 경쟁 업체 이름, 할인 약속">
       <label>말투</label><div class="chips" id="bcTone">${['친근', '전문'].map((t) => `<button class="chip${cfg.tone === t ? ' on' : ''}" data-t="${t}">${t}</button>`).join('')}</div>
+      <label class="row" style="gap:6px;margin-top:10px;font-size:14px"><input type="checkbox" id="bcAiPh" ${baAiOn(cfg) ? 'checked' : ''}> 📷 사진 기본: AI 그림 <span class="muted" style="font-size:12px">— 사진 없이 쓰면 사진 자리를 AI 그림으로 채워 임시저장(나중에 실제 사진으로 교체)</span></label>
       <label for="bcBid">구글 블로그 ID (바로 올리기용, 선택)</label><input id="bcBid" value="${esc(cfg.bloggerId)}" placeholder="Blogger 대시보드 주소의 blogID= 뒤 숫자">
       <div class="muted" style="font-size:12px">네이버 아이디·티스토리 주소는 📣 마케팅 설정 값을 같이 씁니다${mc.naverId || mc.tistory ? '' : '(아직 비어 있음)'}.</div>
       <button class="btn block" id="bcSave" type="button" style="margin-top:8px">💾 기본 정보 저장</button></details>
@@ -371,7 +377,7 @@ async function viewBlogAuto() {
   const past = drafts.filter((x) => !cur || x.id !== cur.id).map((x) => x.title || x.kw).filter(Boolean).slice(0, 5);
   const sk = () => ($('#baScr .chip.on') || {}).dataset?.k || (pre ? pre.types[0].k : 'site');
   const updForm = () => { const f = $('#baForm'); if (f) f.style.display = baType(pre, sk()).form ? '' : 'none'; };
-  const data = () => ({ sk: sk(), past, memo: $('#baMemo').value.trim(), kw: $('#baKw').value.trim(), region: $('#baReg').value.trim(), chans: chans(), n: photos.length, kind: kind(), ai: photos.map((p, i) => (p.kind === 'AI 생성' ? i + 1 : 0)).filter(Boolean) });
+  const data = () => ({ sk: sk(), past, memo: $('#baMemo').value.trim(), kw: $('#baKw').value.trim(), region: $('#baReg').value.trim(), chans: chans(), n: photos.length, kind: kind(), ai: photos.map((p, i) => (p.kind === 'AI 생성' ? i + 1 : 0)).filter(Boolean), aiAuto: baAiOn(cfg) && !photos.length });
   const pv = () => { $('#baPv').textContent = baPrompt(cfg, data(), rules); };
   const saveDraft = async (extra = {}) => {
     const list = await getSetting('blogDrafts', []);
@@ -395,7 +401,7 @@ async function viewBlogAuto() {
   $('#bcTone').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; $('#bcTone').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b)); };
   $('#bcSave').onclick = async () => {
     await setSetting('blogAuto', { ...cfg, type: $('#bcType').value.trim(), region: $('#bcRegion').value.trim(), biz: $('#bcBiz').value.trim(), cat: $('#bcCat').value.trim(), goal: $('#bcGoal').value.trim() || cfg.goal,
-      contact: $('#bcContact').value.trim(), infoTopic: $('#bcInfo').value.trim(), avoid: $('#bcAvoid').value.trim(), tone: ($('#bcTone .chip.on') || {}).dataset?.t || '친근', bloggerId: digits($('#bcBid').value) });
+      contact: $('#bcContact').value.trim(), infoTopic: $('#bcInfo').value.trim(), avoid: $('#bcAvoid').value.trim(), tone: ($('#bcTone .chip.on') || {}).dataset?.t || '친근', bloggerId: digits($('#bcBid').value), aiPhotos: $('#bcAiPh').checked });
     toast('기본 정보를 저장했습니다'); viewBlogAuto();
   };
   $('#baNew').onclick = () => { sessionStorage.removeItem('baCur'); viewBlogAuto(); };
@@ -408,6 +414,15 @@ async function viewBlogAuto() {
     }
     await saveDraft({ n: start + files.length });
     toast(`사진 ${files.length}장을 넣었습니다`); viewBlogAuto();
+  };
+  // 사진 하나 바꾸기(AI 그림 → 실제 사진) — 순서(=[사진n] 번호)는 그대로
+  let repId = '';
+  view().querySelectorAll('[data-rep]').forEach((b) => { b.onclick = () => { repId = b.dataset.rep; $('#baRep').value = ''; $('#baRep').click(); }; });
+  $('#baRep').onchange = async (e) => {
+    const f = e.target.files[0], old = photos.find((p) => p.id === repId); if (!f || !old) return;
+    let blob; try { blob = await shrink(f, 2000, 0.86); } catch { blob = f; }
+    await DB.put('photos', { ...old, kind: '블로그', blob, createdAt: nowISO() });
+    toast(`사진${photos.indexOf(old) + 1}을 바꿨습니다`); viewBlogAuto();
   };
   $('#baShare').onclick = async () => {
     const files = photos.map((p, i) => new File([p.blob], `사진${String(i + 1).padStart(2, '0')}.jpg`, { type: p.blob.type || 'image/jpeg' }));
@@ -456,7 +471,7 @@ async function viewBlogAuto() {
     if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
     if (!chans().length) { toast('올릴 곳을 하나 이상 고르세요'); return; }
     const scrNoPhoto = !!pre && kind() === 'case' && !baType(pre, sk()).photo;
-    if (!photos.length && !data().memo && !scrNoPhoto) { toast('사진이나 메모를 넣으세요'); return; }
+    if (!photos.length && !data().memo && !scrNoPhoto && !(baAiOn(cfg) && data().kw)) { toast('사진이나 메모(또는 대표 키워드)를 넣으세요'); return; }
     await saveDraft();
     const p = baPrompt(cfg, data(), rules);
     try { await navigator.clipboard.writeText(p); } catch { /* 무시 */ }
@@ -465,9 +480,24 @@ async function viewBlogAuto() {
     toast(fit ? '요청문을 복사했습니다. claude.ai에서 사진을 첨부하고 붙여넣어 보내세요' : '요청문이 길어 복사만 했습니다. claude.ai 입력칸을 길게 눌러 붙여넣고, 사진을 첨부해 보내세요');
     window.open(fit ? 'https://claude.ai/new?q=' + encodeURIComponent(p) : 'https://claude.ai/new', '_blank', 'noopener');
   };
+  // 📷 사진 자리 AI 그림 채우기 — 사진이 없는 글: ===그림=== 설명으로 그려서 이 글 사진(임시저장)에 [사진n] 순서대로 넣는다
+  const fillAi = async (pics, box) => {
+    const ns = Object.keys(pics).map(Number).sort((a, b) => a - b); if (!ns.length || photos.length) return;
+    const d = await saveDraft(); let done = 0, made = 0;
+    box.innerHTML = `<div class="muted" style="font-size:13px">🎨 사진 자리 ${ns.length}곳 AI 그림 만드는 중… 0/${ns.length} (집 PC FLUX 1~4분씩, 꺼져 있으면 클라우드플레어). 이 화면을 닫아도 이미 만든 그림은 저장됩니다.</div>`;
+    await baAiFill(pics, async (n, blob, ok) => {
+      await DB.put('photos', { id: uid(), jobId: d.id, kind: 'AI 생성', order: n - 1, blob, prompt: pics[n], createdAt: nowISO() });
+      done++; if (ok) made++;
+      box.innerHTML = `<div class="muted" style="font-size:13px">🎨 AI 그림 ${done}/${ns.length}…</div>`;
+    });
+    await saveDraft({ n: ns.length, aiFilled: true });
+    toast(made === ns.length ? `사진 자리 ${made}곳에 AI 그림을 넣어 임시저장했습니다` : `AI 그림 ${made}/${ns.length}장 — 못 만든 자리는 회색 그림으로 남겼습니다`);
+    viewBlogAuto();
+  };
   const drawOut = (parsed) => {
-    const keys = Object.keys(parsed).filter((k) => k !== 'check');
-    $('#baOut').innerHTML = keys.map((k) => { const x = parsed[k], n = (BA_CH.find((c) => c[0] === k) || [k, k])[1];
+    const keys = Object.keys(parsed).filter((k) => k !== 'check' && k !== 'pics');
+    const picN = parsed.pics ? Object.keys(parsed.pics.list).length : 0;
+    $('#baOut').innerHTML = (picN && !photos.length ? `<div class="card" style="border:2px solid #2F9E44"><h2>📷 사진 자리 AI 그림 (${picN}곳)</h2><div id="baAiFill"><button class="btn primary block" id="baAiGo" type="button">🎨 AI 그림 만들어 사진 자리에 넣기</button></div></div>` : '') + keys.map((k) => { const x = parsed[k], n = (BA_CH.find((c) => c[0] === k) || [k, k])[1];
       const qa = (x.body.match(/^\s*(?:\*\*)?Q\s*\d*\s*[.:：)]/gim) || []).length, hole = /\[고객\s*후기\s*[:：]/.test(x.body);
       return `<div class="card"><h2>${n}</h2>${hole || qa < 2 ? `<div class="warnbox" style="font-size:13px;margin-bottom:6px">${hole ? '⚠️ 본문의 [고객 후기: …] 자리를 실제로 들은 말 1~2줄로 바꾸세요(지어내지 않기).<br>' : ''}${qa < 2 ? `⚠️ 마지막 Q&A가 ${qa}개예요. 2개를 넣으세요.` : ''}</div>` : ''}<label>제목</label><input data-f="title" data-k="${k}" value="${esc(x.title)}">
         ${x.alts && x.alts.length > 1 ? `<div class="chips" style="margin-top:4px">${x.alts.map((a) => `<button class="chip" type="button" data-alt="${esc(a)}" data-k="${k}">${esc(a)}</button>`).join('')}</div><div class="muted" style="font-size:12px">제목 후보 — 누르면 위 제목 칸에 들어갑니다</div>` : ''}
@@ -480,10 +510,11 @@ async function viewBlogAuto() {
           <button class="btn" data-copy="tags" data-k="${k}" type="button">태그 복사</button><button class="btn primary" data-write="${k}" type="button">✏️ 글쓰기 화면 열기</button></div>
         ${x.img ? `<div class="muted" style="font-size:12px;margin-top:6px">대표 그림 제안: ${esc(x.img)}</div><button class="btn block" data-aiimg="${k}" type="button" style="margin-top:4px">🎨 이 대표 그림 만들어 사진에 넣기</button>` : ''}
         ${k !== 'blogger' ? `<button class="btn primary block" data-rich="${k}" type="button" style="margin-top:6px">🎨 본문 서식 복사 (글꼴·색·줄바꿈 그대로)</button>` : ''}
-        ${k === 'blogger' ? `<button class="btn primary block" data-post="${k}" type="button" style="margin-top:6px">🔵 구글 블로그에 임시저장으로 올리기</button><div class="muted" style="font-size:12px">사진은 올라가지 않습니다. Blogger 편집 화면에서 [사진n] 자리에 넣고 '게시'를 눌러 공개하세요.</div>` : ''}
+        ${k === 'blogger' ? `<button class="btn primary block" data-post="${k}" type="button" style="margin-top:6px">🔵 구글 블로그에 임시저장으로 올리기${photos.length ? ` (사진 ${photos.length}장 포함)` : ''}</button><div class="muted" style="font-size:12px">${photos.length ? '[사진n] 자리에 이 글 사진(AI 그림 포함)이 같이 올라갑니다(시트 스크립트 v38부터). Blogger 편집 화면에서 실제 사진으로 바꾸고 \'게시\'를 눌러 공개하세요.' : '사진이 없어 [사진n] 자리만 남습니다. Blogger 편집 화면에서 사진을 넣고 \'게시\'를 눌러 공개하세요.'}</div>` : ''}
         ${k === 'naver' ? '<div class="muted" style="font-size:12px;margin-top:4px">네이버 글쓰기에서 [사진n] 자리마다 같은 번호 사진을 넣으세요. 태그는 본문 아래 태그 칸에.</div>' : ''}</div>`; }).join('')
       + (parsed.check && parsed.check.body ? `<div class="card" style="border:2px solid #C98A00"><h2>🔎 점검표·확인 필요</h2><div class="muted" style="font-size:12px">글에는 들어가지 않습니다. X·아니오·확인 필요가 있으면 고친 뒤 발행하세요.</div><pre style="white-space:pre-wrap;font-size:13px;margin-top:6px">${esc(parsed.check.body)}</pre></div>` : '');
     const val = (k, f) => $(`#baOut [data-k="${k}"][data-f="${f}"]`).value;
+    if ($('#baAiGo')) $('#baAiGo').onclick = () => fillAi(parsed.pics.list, $('#baAiFill'));
     $('#baOut').onclick = async (e) => {
       const c = e.target.closest('[data-copy]'), w = e.target.closest('[data-write]'), p = e.target.closest('[data-post]'), rc = e.target.closest('[data-rich]');
       const ai = e.target.closest('[data-aiimg]'), alt = e.target.closest('[data-alt]');
@@ -502,8 +533,24 @@ async function viewBlogAuto() {
         p.disabled = true; p.textContent = '올리는 중…';
         try {
           const tags = val('blogger', 'tags').split(/[,#]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
-          const d = await callSheet('blogger', { blogId: cfg.bloggerId, title: val('blogger', 'title'), html: baRich(val('blogger', 'body'), 'blogger'), labels: tags });
-          p.textContent = '✅ 임시저장 완료 — Blogger에서 확인'; if (d.url) window.open(d.url, '_blank', 'noopener');
+          // v0.24.0: 이 글 사진(AI 그림 포함)을 [사진n] 자리에 같이 올림 — 스크립트 v38 이상만(옛 스크립트면 자리 글자만)
+          let body = val('blogger', 'body'), imgs = [];
+          const used = [...new Set((body.match(/\[사진\s*(\d+)\]/g) || []).map((x) => +x.replace(/\D/g, '')))].filter((n) => photos[n - 1]);
+          if (used.length) {
+            let ver = 0; try { ver = (await callSheet('ping')).version || 0; } catch { /* 무시 */ }
+            if (ver >= 38) {
+              p.textContent = `사진 ${used.length}장 준비 중…`;
+              for (const n of used.slice(0, 10)) {
+                const ph = photos[n - 1]; let b; try { b = await shrink(ph.blob, 1200, 0.82); } catch { b = ph.blob; }
+                const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.readAsDataURL(b); });
+                imgs.push({ n, b64, alt: ph.kind === 'AI 생성' ? 'AI 생성 이미지' : (val('blogger', 'title') + ' 사진' + n) });
+              }
+              body = body.split('\n').map((l) => { const m = l.trim().match(/^\[사진\s*(\d+)\]\s*(.*)$/); return m && imgs.some((x) => x.n === +m[1]) ? `@@IMG${m[1]}@@${m[2] ? '\n' + m[2] : ''}` : l; }).join('\n');
+              p.textContent = '올리는 중…';
+            } else toast('시트 스크립트가 v38보다 옛것이라 사진은 빼고 올립니다');
+          }
+          const d = await callSheet('blogger', { blogId: cfg.bloggerId, title: val('blogger', 'title'), html: baRich(body, 'blogger'), labels: tags, imgs });
+          p.textContent = `✅ 임시저장 완료${d.imgs ? ` (사진 ${d.imgs}장)` : ''} — Blogger에서 확인`; if (d.url) window.open(d.url, '_blank', 'noopener');
           await saveDraft({ bloggerDraft: d.id || true });
         } catch (err) {
           p.disabled = false; p.textContent = '🔵 다시 시도';
@@ -517,6 +564,8 @@ async function viewBlogAuto() {
     if (!Object.values(parsed).some((x) => x.body)) { toast('붙여넣은 답이 비어 있습니다'); return; }
     await saveDraft({ title: (parsed.naver || parsed.tistory || parsed.blogger || {}).title || '' });
     drawOut(parsed);
+    // 📷 사진 기본 = AI 그림: 사진 없이 쓴 글이면 붙여넣자마자 사진 자리 그림을 만들기 시작
+    if (!photos.length && baAiOn(cfg) && parsed.pics && $('#baAiFill')) fillAi(parsed.pics.list, $('#baAiFill'));
   };
   view().querySelectorAll('[data-open]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); sessionStorage.setItem('baCur', a.dataset.open); viewBlogAuto(); }; });
   pv();
