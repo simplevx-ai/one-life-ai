@@ -175,6 +175,12 @@ const BA_PRESETS = [
     common: BA_TV_COMMON_RULES,
     help: '고른 종류의 글 뼈대와 벽걸이TV 기본 지식(이전설치·무타공·벽 종류·브라켓·선 정리)이 요청문에 들어갑니다. ②③은 사진 없이도 쓸 수 있어요. 📋 양식을 넣고 채우면 그 값만 사실로 씁니다. 제목 후보 3개와 점검표도 같이 받습니다.' },
 ];
+/* 사장님 필수 규칙(12-08): 글 중간이나 끝에 고객 후기 1~2줄, 마지막에 Q&A 2개 — 모든 시공 블로그 글(정보·조회수형 제외) */
+const BA_MUST = `[꼭 넣을 것 — 모든 글]
+- 고객 후기(필수): 글 중간이나 끝에 고객 후기 1~2줄. 메모의 '고객 반응·고객이 한 말'에 있는 말만 그대로 씁니다(말을 바꾸거나 지어내지 않음). 메모에 없으면 그 자리에 '[고객 후기: 들은 말 1~2줄 넣기]'를 그대로 남깁니다(사장님이 채움).
+- Q&A(필수): 글 마지막 부분에 '## 자주 묻는 질문' 소제목을 두고 'Q. 질문' 줄과 'A. 답' 줄로 2개. 고객이 실제로 물을 만한 질문으로, 답은 이 글과 기본 지식 범위 안에서만. 그 뒤에는 관련 글·문의 안내·업체 소개 한 줄만 둡니다.
+`;
+const baFlow = (f) => f.replace(/\s*→\s*자주 묻는 질문\s*[0-9~]+개/g, '');
 const baPreset = (cfg) => BA_PRESETS.find((p) => p.test.test(cfg.type || '')) || null;
 const baType = (pre, sk) => (pre ? pre.types.find((x) => x.k === sk) || pre.types[0] : null);
 function baPresetBlock(pre, t, d) {
@@ -183,7 +189,7 @@ function baPresetBlock(pre, t, d) {
   if (t.noPhone) lines.push('이 글 종류는 전화번호를 넣지 않습니다([기본 정보]의 문의 안내 문구도 쓰지 않음).');
   return `
 [${pre.icon} ${pre.name} 글 — 이번 글 종류: ${t.n}]
-- 뼈대(네이버 글 흐름): ${t.flow}
+- 뼈대(네이버 글 흐름): ${baFlow(t.flow)} → 고객 후기 1~2줄(중간이나 끝) → Q&A 2개
 - 위 순서는 뼈대일 뿐입니다. 소제목 문구·첫 문장·문단 순서는 이번 사진과 메모에 맞게 바꿉니다.${d.past && d.past.length ? `\n- 지난 글 제목: ${d.past.join(' / ')} — 이 글들과 같은 첫 문장·같은 소제목을 쓰지 않습니다(같은 틀에 지역명만 바꾼 글은 네이버가 저품질로 봄).` : ''}
 ${lines.map((x) => '- ' + x).join('\n')}
 
@@ -208,19 +214,19 @@ function baPrompt(cfg, d, rules) {
 - ${scr?.len || pre?.len || '1,500~2,500자'}. ${scr?.heads || '소제목 3~5개(짧은 문장형)'}. ${photoRule}
 - ${scr?.title || '제목: 맨 앞에 대표 키워드 → 지역 → 구체 상황(무엇을·왜). 25~35자. 과장(최고·완벽·무조건) 금지.'}${scr?.titles ? `\n- '제목:'에는 가장 좋은 제목 하나를 쓰고, 바로 다음 줄에 '제목 후보: 후보1 / 후보2 / 후보3'(위 제목 포함 3개, 후보 사이는 ' / ', 한 줄)을 씁니다.` : ''}
 - ${scr?.first ? scr.first + '.' : '첫 2~3줄은 검색 결과 미리보기에 보일 수 있으니, 무엇을 어떻게 해결했는지 한눈에 알 수 있게 쓰고 그 안에 대표 키워드를 한 번. 본문 전체에는 2~5번만(억지로 반복하지 않기).'}
-- 흐름: ${scr ? `위 [${pre.icon} ${pre.name} 글]의 뼈대(${scr.n})` : '이런 문제로 연락받음 → 현장에서 본 것 → 이렇게 해결함(순서대로, 왜 그렇게 했는지) → 끝난 모습 → 비슷한 상황인 분께 한마디'} → ${scr?.end || '[관련 글] 자리 → 문의 안내 1번'}.
+- 흐름: ${scr ? `위 [${pre.icon} ${pre.name} 글]의 뼈대(${scr.n})` : '이런 문제로 연락받음 → 현장에서 본 것 → 이렇게 해결함(순서대로, 왜 그렇게 했는지) → 끝난 모습 → 비슷한 상황인 분께 한마디'} → 고객 후기 1~2줄(중간이나 끝) → Q&A 2개 → ${scr?.end || '[관련 글] 자리 → 문의 안내 1번'}.
 - 줄바꿈(모바일 가독성): 한 줄에 한 문장, 2~3문장마다 빈 줄 하나. 소제목은 '## '로 시작.
 - 강조: 소제목 하나에 핵심 문장 1개만 **굵게**. 꼭 알아둘 팁·주의 한두 곳은 줄 맨 앞에 '💡 ' 또는 '⚠️ '를 붙인 한 줄로(앱이 색 상자로 바꿈).
 - 마지막 줄에 '태그:' 뒤에 # 태그 ${scr?.tags || '8~12개(대표 키워드 1개 + 세부·지역·질문형 키워드)'}.`,
     tistory: `===티스토리===
 - 구글 검색용 정보형 글. 2,000~3,000자. 첫 문단 2~3줄에 결론(무엇이 문제였고 어떻게 해결했는지).
-- 소제목은 '## '로 4~6개. 비교나 정리가 필요한 곳에 표 1개(마크다운 표). 끝에 자주 묻는 질문 3개(Q/A).
+- 소제목은 '## '로 4~6개. 비교나 정리가 필요한 곳에 표 1개(마크다운 표). 고객 후기 1~2줄(아래 [꼭 넣을 것])과 끝에 Q&A 2개.
 - 사진 자리 [사진n]은 필요한 곳에만 4~8개.
 - 제목 바로 다음 줄에 '검색 설명: …'(대표 키워드가 들어간 120자 이내, 무엇을 알 수 있는지), 그다음 줄에 '주소: …'(영문 소문자·숫자·하이픈 3~6단어, 예: window-screen-replacement-suseong).
 - 마지막 줄 '태그:' 뒤에 쉼표로 5~8개.`,
     blogger: `===구글===
 - 티스토리와 같은 정보형이지만 1,500~2,500자로 짧게, 내용은 겹치지 않게 다른 각도(예: 고르는 법·주의할 점 중심)로.
-- 소제목은 '## '로 3~5개. 사진 자리 [사진n] 3~6개.
+- 소제목은 '## '로 3~5개. 사진 자리 [사진n] 3~6개. 고객 후기 1~2줄과 끝에 Q&A 2개.
 - 제목 바로 다음 줄에 '검색 설명: …'(120자 이내), 그다음 줄에 '주소: …'(영문 슬러그).
 - 마지막 줄 '태그:' 뒤에 쉼표로 5개 안팎.`,
   }[k]);
@@ -235,6 +241,7 @@ function baPrompt(cfg, d, rules) {
 - 첨부한 사진: ${d.n}장 (찍은 순서 = [사진1]~[사진${d.n}])${d.ai && d.ai.length ? `\n- [사진${d.ai.join('], [사진')}]은 AI로 만든 참고 그림입니다. 현장 사진처럼 쓰지 말고 설명 끝에 '(AI 생성 이미지)'를 붙입니다.` : ''}
 - 말투: ${cfg.tone === '전문' ? '차분하고 믿음 가는 전문가 말투(존댓말)' : '옆집 사장님처럼 편안한 존댓말, 가끔 짧은 혼잣말'}
 ${cfg.contact ? `- 문의 안내 문구: ${cfg.contact}\n` : ''}${cfg.avoid ? `- 쓰지 말 것: ${cfg.avoid}\n` : ''}${scr ? baPresetBlock(pre, scr, d) : ''}
+${BA_MUST}
 [사람이 쓴 글처럼 — 꼭 지킬 것]
 1. 사진을 먼저 하나씩 자세히 보고, 사진에 보이는 것(자재·상태·전후 차이·현장 모습)만 사실로 씁니다. 보이지 않는 치수·가격·시간·고객 반응은 지어내지 말고 꼭 필요하면 '(확인 필요)'로 둡니다.
 2. 1인칭 사장님 시점. "제가 가서 보니", "솔직히 이 부분은" 처럼 실제로 일한 사람의 판단과 이유를 넣습니다.
@@ -461,7 +468,8 @@ async function viewBlogAuto() {
   const drawOut = (parsed) => {
     const keys = Object.keys(parsed).filter((k) => k !== 'check');
     $('#baOut').innerHTML = keys.map((k) => { const x = parsed[k], n = (BA_CH.find((c) => c[0] === k) || [k, k])[1];
-      return `<div class="card"><h2>${n}</h2><label>제목</label><input data-f="title" data-k="${k}" value="${esc(x.title)}">
+      const qa = (x.body.match(/^\s*(?:\*\*)?Q\s*\d*\s*[.:：)]/gim) || []).length, hole = /\[고객\s*후기\s*[:：]/.test(x.body);
+      return `<div class="card"><h2>${n}</h2>${hole || qa < 2 ? `<div class="warnbox" style="font-size:13px;margin-bottom:6px">${hole ? '⚠️ 본문의 [고객 후기: …] 자리를 실제로 들은 말 1~2줄로 바꾸세요(지어내지 않기).<br>' : ''}${qa < 2 ? `⚠️ 마지막 Q&A가 ${qa}개예요. 2개를 넣으세요.` : ''}</div>` : ''}<label>제목</label><input data-f="title" data-k="${k}" value="${esc(x.title)}">
         ${x.alts && x.alts.length > 1 ? `<div class="chips" style="margin-top:4px">${x.alts.map((a) => `<button class="chip" type="button" data-alt="${esc(a)}" data-k="${k}">${esc(a)}</button>`).join('')}</div><div class="muted" style="font-size:12px">제목 후보 — 누르면 위 제목 칸에 들어갑니다</div>` : ''}
         <label>본문 <span class="muted">(${x.body.length.toLocaleString()}자 · 사진 자리 ${(x.body.match(/\[사진\s*\d+\]/g) || []).length}개)</span></label><textarea data-f="body" data-k="${k}" rows="8">${esc(x.body)}</textarea>
         <label>태그</label><input data-f="tags" data-k="${k}" value="${esc(x.tags)}">
