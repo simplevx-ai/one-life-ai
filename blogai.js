@@ -251,3 +251,30 @@ function baAutoUI(box, cfg, getKw) {
     finally { btn.disabled = false; }
   };
 }
+
+/* 🤖 집 PC 클로드로 바로 쓰기 (v0.25.0, 2026-12-08 사장님: "기본 내용만 적고 클릭만 하면 프롬프트로 글을 작성. 클로드는 내 계정으로")
+ * 요청문(+사진)을 시트 스크립트(v39 claudeAsk)에 맡기면 집 PC 처리기(클로드글처리기/claude_queue.py)가 사장님 계정 Claude Code로 쓰고,
+ * 앱은 claudeGet으로 6초마다 확인해 답 글을 받는다. 집 PC가 꺼져 있으면 바로 오류 → 예전 방식(요청문 복사 → claude.ai)으로. */
+async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000) {
+  const photos = [];
+  for (const b of (blobs || []).slice(0, 10)) {
+    try { const s = await shrink(b, 1280, 0.82); photos.push({ b64: String(await blobToDataURL(s)).split(',')[1], mime: 'image/jpeg' }); } catch { /* 못 여는 사진은 건너뜀 */ }
+  }
+  if (onStatus) onStatus(`집 PC 클로드에 맡기는 중…${photos.length ? ` (사진 ${photos.length}장)` : ''}`);
+  const a = await callSheet('claudeAsk', { prompt, photos, app });
+  const t0 = Date.now();
+  claudePc.cancel = async () => { claudePc.stop = true; try { await callSheet('claudeGet', { id: a.id, cancel: true }); } catch { /* 무시 */ } };
+  claudePc.stop = false;
+  while (Date.now() - t0 < ms) {
+    await new Promise((r) => setTimeout(r, 6000));
+    if (claudePc.stop) throw new Error('멈췄습니다');
+    let g; try { g = await callSheet('claudeGet', { id: a.id }); } catch { continue; }
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (g.status === '완료' && g.text) return g.text;
+    if (g.status === '실패') throw new Error('집 PC 클로드가 못 썼습니다: ' + (g.why || '이유 모름'));
+    if (g.status === '취소') throw new Error('멈췄습니다');
+    if (onStatus) onStatus(g.status === '대기' ? `집 PC가 가져가길 기다리는 중… ${sec}초` : `집 PC 클로드가 글 쓰는 중… ${sec}초 (보통 1~3분)`);
+  }
+  await claudePc.cancel();
+  throw new Error('20분 안에 답이 안 와서 멈췄습니다');
+}

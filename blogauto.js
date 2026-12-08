@@ -347,8 +347,10 @@ async function viewBlogAuto() {
       <div class="grid2" style="margin-top:8px"><button class="btn" id="baNew" type="button">🆕 새 글</button><button class="btn" id="baShare" type="button" ${photos.length ? '' : 'disabled'}>📤 사진 보내기</button></div>
       ${photos.length ? `<button class="btn block" id="baGif" type="button" style="margin-top:6px">🎞 움짤(GIF) 만들기 (사진 ${photos.length}장)</button><div id="baGifOut"></div>` : ''}</div>
     <div class="card"><h2>② 내 Claude로 글 쓰기</h2>
-      <div class="muted" style="font-size:13px">요청문을 복사하고 claude.ai를 엽니다. Claude 대화창에 <b>같은 사진을 순서대로 첨부</b>해서 보내세요(📤 사진 보내기로 Claude 앱에 바로 공유 가능). 받은 답 전체를 ③에 붙여넣으면 됩니다.</div>
-      <button class="btn primary block" id="baGo" type="button" style="margin-top:8px">🟠 요청문 복사하고 claude.ai 열기</button>
+      <div class="muted" style="font-size:13px"><b>🤖 바로 쓰기</b>를 누르면 끝입니다(사진도 같이 보냄). 집 PC가 꺼져 있을 때만 예전 방식: 요청문을 복사해 claude.ai에 사진과 함께 보내고, 받은 답을 ③에 붙여넣기.</div>
+      <button class="btn primary block" id="baClaude" type="button" style="margin-top:8px">🤖 클로드로 바로 쓰기 (집 PC · 내 계정)</button>
+      <div id="baClaudeSt" class="muted" style="font-size:13px;margin-top:4px">위 내용만 채우고 누르면 요청문과 사진을 집 PC 클로드가 받아 글을 써서 ③에 넣고 채널별로 나눠 줍니다.</div>
+      <button class="btn block" id="baGo" type="button" style="margin-top:8px">🟠 (예전 방식) 요청문 복사하고 claude.ai 열기</button>
       <details style="margin-top:6px"><summary class="muted">요청문 보기</summary><pre id="baPv" style="white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto"></pre></details></div>
     <div class="card"><h2>③ Claude 답 붙여넣기</h2>
       <textarea id="baAns" rows="6" placeholder="===네이버=== 로 시작하는 답 전체">${esc(cur?.answer || '')}</textarea>
@@ -467,6 +469,28 @@ async function viewBlogAuto() {
   // 📅 오늘 발행
   $('#baPlanCard').addEventListener('toggle', (e) => { if (e.target.open) { sessionStorage.setItem('baPlanOpen', '1'); baPlanUI($('#baPlan'), cfg); } else sessionStorage.removeItem('baPlanOpen'); });
   if ($('#baPlanCard').open) baPlanUI($('#baPlan'), cfg);
+  // 🤖 집 PC 클로드로 바로 쓰기 — 요청문 복사·붙여넣기 없이 ③ 칸까지 자동(v0.25.0)
+  $('#baClaude').onclick = async () => {
+    const btn = $('#baClaude'), st = $('#baClaudeSt');
+    if (btn.dataset.busy) { if (claudePc.cancel) await claudePc.cancel(); return; }
+    if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
+    if (!chans().length) { toast('올릴 곳을 하나 이상 고르세요'); return; }
+    const scrNoPhoto = !!pre && kind() === 'case' && !baType(pre, sk()).photo;
+    if (!photos.length && !data().memo && !scrNoPhoto && !(baAiOn(cfg) && data().kw)) { toast('사진이나 메모(또는 대표 키워드)를 넣으세요'); return; }
+    await saveDraft();
+    const p = baPrompt(cfg, data(), rules);
+    btn.dataset.busy = '1'; btn.textContent = '⏹ 멈추기 (클로드가 쓰는 중)';
+    try {
+      const text = await claudePc(p, photos.map((x) => x.blob), 'ONE LIFE 블로그', (m) => { st.textContent = m; });
+      $('#baAns').value = text; await saveDraft();
+      st.textContent = `✅ 다 썼습니다 (${text.length.toLocaleString()}자). 아래에서 채널별로 확인하세요.`;
+      $('#baParse').click();
+      $('#baAns').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      st.textContent = '⚠️ ' + e.message + ' — 아래 (예전 방식) 버튼으로 쓸 수 있습니다.';
+      toast(e.message);
+    } finally { delete btn.dataset.busy; btn.textContent = '🤖 클로드로 바로 쓰기 (집 PC · 내 계정)'; }
+  };
   $('#baGo').onclick = async () => {
     if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
     if (!chans().length) { toast('올릴 곳을 하나 이상 고르세요'); return; }
