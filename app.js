@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const APP_VERSION = '0.25.0';
+const APP_VERSION = '0.26.0';
 const STATUSES = ['접수', '견적', '예약', '완료', '취소'];
 const METHODS = ['계좌이체', '현금', '카드', '기타'];
 const PHOTO_KINDS = ['시공 전', '시공 후', '기타', '고객 사진'];
@@ -1151,6 +1151,13 @@ async function viewSettings() {
       <div class="muted" style="margin-top:6px">마지막 동기화: ${lastSync ? new Date(lastSync).toLocaleString('ko-KR') : '없음'}</div>
     </div>
     <div class="card">
+      <h2>🔗 다른 기기에서 클로드 바로 쓰기</h2>
+      <div class="muted">링크를 한 번 만들어 다른 폰·PC에서 <b>열기만</b> 하면, 그 기기에서도 네이버 글쓰기 도우미·블로그 자동 작성의 '클로드로 바로 쓰기'가 됩니다(그 기기가 기억함). 링크에는 글쓰기 전용 코드만 들어 있어 시트 자료는 못 봅니다. 남에게 보내지 마세요.</div>
+      <button class="btn block" id="s_cl" type="button" style="margin-top:10px" ${sheetCfg.url && sheetCfg.key ? '' : 'disabled'}>🔗 연결 링크 만들기</button>
+      ${sheetCfg.url && sheetCfg.key ? '' : '<div class="muted" style="margin-top:4px">위 시트 연결(웹 앱 주소·비밀 키)을 먼저 저장하세요.</div>'}
+      <div id="s_clOut"></div>
+    </div>
+    <div class="card">
       <h2>백업 (꼭 해 주세요)</h2>
       <div class="muted">데이터는 이 폰에만 있습니다. 백업 파일을 받아 구글 드라이브·PC 등에 보관하세요.</div>
       <div class="muted">마지막 백업: ${last ? new Date(last).toLocaleString('ko-KR') : '없음'} · ${esc(usage)} · 저장 보호 ${persisted ? '켜짐' : '꺼짐'}</div>
@@ -1190,6 +1197,24 @@ async function viewSettings() {
     await setSetting('sheet', { url: $('#s_url').value.trim(), key: $('#s_key').value.trim() });
     runSync(e.target);
   };
+  // 🔗 다른 기기 연결 링크(v0.26.0): 시트 스크립트 v40 claudeLink → 글쓰기 전용 코드를 링크 #cl= 뒤에 넣는다(# 뒤는 서버로 안 감)
+  const clLinkUI = async (reset) => {
+    const out = $('#s_clOut');
+    out.innerHTML = '<div class="muted" style="margin-top:6px">만드는 중…</div>';
+    try {
+      const c = await getSetting('sheet', {});
+      const r = await callSheet('claudeLink', reset ? { reset: true } : {});
+      const code = btoa(JSON.stringify({ u: c.url, t: r.token })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const link = 'https://simplevx-ai.github.io/naver-writer/#cl=' + code;
+      out.innerHTML = `<input id="s_clLink" readonly value="${esc(link)}" style="margin-top:8px">
+        <div class="grid2" style="margin-top:6px"><button class="btn primary" id="s_clCopy" type="button">📋 링크 복사</button><button class="btn" id="s_clShare" type="button">📤 보내기(카톡 나에게 등)</button></div>
+        <div class="muted" style="font-size:12px;margin-top:6px">다른 기기에서 이 링크를 한 번 열면 끝입니다. 링크가 새어 나갔으면 <a href="#" id="s_clReset">코드 바꾸기</a>(예전 링크로 연결한 기기는 다시 열어야 함).</div>`;
+      $('#s_clCopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('링크를 복사했습니다'); } catch { prompt('복사해서 쓰세요', link); } };
+      $('#s_clShare').onclick = async () => { if (navigator.share) { try { await navigator.share({ title: '클로드 연결 링크', url: link }); } catch { /* 취소 */ } } else $('#s_clCopy').click(); };
+      $('#s_clReset').onclick = (e) => { e.preventDefault(); if (confirm('글쓰기 연결 코드를 새로 바꿀까요? 예전 링크로 연결한 기기는 새 링크를 다시 열어야 합니다.')) clLinkUI(true); };
+    } catch (e) { out.innerHTML = `<div class="errbox" style="margin-top:6px">${esc(e.message)}${/unknown action/.test(e.message) ? ' — 시트 스크립트가 옛 버전입니다' : ''}</div>`; }
+  };
+  if ($('#s_cl')) $('#s_cl').onclick = () => clLinkUI(false);
   $('#exportBtn').onclick = exportBackup;
   $('#importIn').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = '';

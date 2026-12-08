@@ -255,20 +255,31 @@ function baAutoUI(box, cfg, getKw) {
 /* 🤖 집 PC 클로드로 바로 쓰기 (v0.25.0, 2026-12-08 사장님: "기본 내용만 적고 클릭만 하면 프롬프트로 글을 작성. 클로드는 내 계정으로")
  * 요청문(+사진)을 시트 스크립트(v39 claudeAsk)에 맡기면 집 PC 처리기(클로드글처리기/claude_queue.py)가 사장님 계정 Claude Code로 쓰고,
  * 앱은 claudeGet으로 6초마다 확인해 답 글을 받는다. 집 PC가 꺼져 있으면 바로 오류 → 예전 방식(요청문 복사 → claude.ai)으로. */
+// 클로드 연결: 이 기기에 시트 설정(주소·비밀 키)이 있으면 그것으로, 없으면 다른 기기에서 만든 연결 링크(localStorage 'claudeLink', 글쓰기 전용 코드)로(v0.26.0)
+async function clCall(action, extra) {
+  const cfg = await getSetting('sheet', {});
+  if (cfg.url && cfg.key) return callSheet(action, extra);
+  let l = null; try { l = JSON.parse(localStorage.getItem('claudeLink') || 'null'); } catch { /* 무시 */ }
+  if (!l || !l.u || !l.t) throw new Error('클로드 연결이 없습니다. ⚙️ 설정에 시트 주소·비밀 키를 넣거나, 다른 기기 ONE LIFE ⚙️ 설정에서 만든 연결 링크를 이 기기에서 한 번 여세요');
+  let t; try { t = await (await fetch(l.u, { method: 'POST', body: JSON.stringify({ ct: l.t, action, ...extra }) })).text(); } catch { throw new Error('인터넷 연결을 확인하세요'); }
+  let d; try { d = JSON.parse(t); } catch { throw new Error(t.trim() === 'denied' ? '연결 코드가 맞지 않습니다. 새 연결 링크를 여세요' : '시트 응답을 읽지 못했습니다'); }
+  if (!d.ok) throw new Error(d.error || '시트 오류');
+  return d;
+}
 async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000) {
   const photos = [];
   for (const b of (blobs || []).slice(0, 10)) {
     try { const s = await shrink(b, 1280, 0.82); photos.push({ b64: String(await blobToDataURL(s)).split(',')[1], mime: 'image/jpeg' }); } catch { /* 못 여는 사진은 건너뜀 */ }
   }
   if (onStatus) onStatus(`집 PC 클로드에 맡기는 중…${photos.length ? ` (사진 ${photos.length}장)` : ''}`);
-  const a = await callSheet('claudeAsk', { prompt, photos, app });
+  const a = await clCall('claudeAsk', { prompt, photos, app });
   const t0 = Date.now();
-  claudePc.cancel = async () => { claudePc.stop = true; try { await callSheet('claudeGet', { id: a.id, cancel: true }); } catch { /* 무시 */ } };
+  claudePc.cancel = async () => { claudePc.stop = true; try { await clCall('claudeGet', { id: a.id, cancel: true }); } catch { /* 무시 */ } };
   claudePc.stop = false;
   while (Date.now() - t0 < ms) {
     await new Promise((r) => setTimeout(r, 6000));
     if (claudePc.stop) throw new Error('멈췄습니다');
-    let g; try { g = await callSheet('claudeGet', { id: a.id }); } catch { continue; }
+    let g; try { g = await clCall('claudeGet', { id: a.id }); } catch { continue; }
     const sec = Math.round((Date.now() - t0) / 1000);
     if (g.status === '완료' && g.text) return g.text;
     if (g.status === '실패') throw new Error('집 PC 클로드가 못 썼습니다: ' + (g.why || '이유 모름'));
