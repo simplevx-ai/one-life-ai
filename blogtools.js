@@ -24,7 +24,9 @@ function baRuleText(rules, chans) {
 /* ── 서식 복사(글꼴·색·줄바꿈) ── */
 function baRich(body, ch) {
   const S = BA_STYLE;
-  const inl = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, `<b><span style="color:${S.accent}">$1</span></b>`);
+  // 강조 모양 — 모든 블로그 공통(2026-12-23)
+  const EM = { key: 'font-size:19px;line-height:1.7;color:#C2410C;font-weight:bold', word: 'color:#C2410C;font-weight:bold', h2: 'font-size:24px;line-height:1.4;color:#1F3864;font-weight:bold;border-bottom:3px solid #E8590C;padding-bottom:4px;margin-top:28px', tip: 'font-size:16px;line-height:1.7;color:#1B5E20;font-weight:bold;background:#E8F5E9;border-left:5px solid #2E7D32;padding:12px 14px;margin:14px 0', warn: 'font-size:16px;line-height:1.7;color:#B71C1C;font-weight:bold;background:#FDECEA;border-left:5px solid #C62828;padding:12px 14px;margin:14px 0', q: 'font-size:16px;color:#1565C0;font-weight:bold' };
+  const inl = (s, st) => esc(s).replace(/\*\*(.+?)\*\*/g, st === '' ? '<b>$1</b>' : `<b><span style="${st || EM.word}">$1</span></b>`);
   const lines = String(body || '').split('\n'); let h = '', tbl = [];
   const flushTbl = () => {
     if (!tbl.length) return;
@@ -37,13 +39,14 @@ function baRich(body, ch) {
     if (/^\|/.test(l)) { if (!/^\|\s*:?-/.test(l)) tbl.push(l.split('|').slice(1, -1).map((x) => x.trim())); continue; }
     flushTbl();
     if (!l) { h += '<p><br></p>'; continue; }
-    if (/^#{2,3}\s+/.test(l)) { h += `<p style="margin-top:18px"><span style="font-size:20px;font-weight:bold;color:${S.navy}">${inl(l.replace(/^#{2,3}\s+/, ''))}</span></p><p style="margin:2px 0 8px"><span style="color:${S.accent}">━━━━</span></p>`; continue; }
+    if (/^#{2,3}\s+/.test(l)) { h += `<p><b><span style="${EM.h2}">${inl(l.replace(/^#{2,3}\s+/, '').replace(/\*\*/g, ''))}</span></b></p>`; continue; }
     if (/^\[사진\s*\d+\]/.test(l)) { h += `<p style="text-align:center"><span style="color:${S.gray};font-size:13px">${esc(l)}${ch === 'blogger' ? ' (Blogger 편집 화면에서 사진 넣기)' : ' ← 같은 번호 사진 넣기'}</span></p>`; continue; }
     if (/^\[관련 글/.test(l)) { h += `<p><span style="color:${S.navy};font-size:14px">🔗 ${esc(l.replace(/^\[|\]$/g, ''))}</span></p>`; continue; }
-    if (/^(💡|✔|✅|⚠️|📌)/.test(l)) { h += `<p style="background:${S.tipBg};border-left:4px solid ${S.tipLine};padding:8px 10px;margin:6px 0"><span style="font-size:16px">${inl(l)}</span></p>`; continue; }
+    if (/^(💡|✔|✅|⚠️|📌)/.test(l)) { const st = /^⚠/.test(l) ? EM.warn : EM.tip; h += `<p style="${st}"><b><span style="font-size:16px;${st.match(/color:#\w+/)[0]}">${inl(l, '')}</span></b></p>`; continue; }
+    if (/^(?:\*\*)?\s*Q\s*\d*\s*[.:：)]/.test(l)) { h += `<p><b><span style="${EM.q}">${inl(l.replace(/\*\*/g, ''))}</span></b></p>`; continue; }
     if (/^[-*•]\s+/.test(l)) { h += `<p style="margin:2px 0 2px 8px"><span style="font-size:16px">• ${inl(l.replace(/^[-*•]\s+/, ''))}</span></p>`; continue; }
     // 첫 2줄(검색 미리보기)은 조금 크게
-    h += first < 2 ? `<p><span style="font-size:17px;color:#212529">${inl(l)}</span></p>` : `<p><span style="font-size:16px;color:#343A40;line-height:1.8">${inl(l)}</span></p>`;
+    h += first < 2 ? `<p><span style="font-size:16px;color:#212529;line-height:1.8">${inl(l, EM.key)}</span></p>` : `<p><span style="font-size:16px;color:#343A40;line-height:1.8">${inl(l, EM.key)}</span></p>`;
     first++;
   }
   flushTbl();
