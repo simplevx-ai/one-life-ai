@@ -1,6 +1,6 @@
 // 앱 화면 파일을 폰에 저장해 인터넷 없이도 열리게 한다. (고객 데이터는 IndexedDB에 따로 있음)
-const CACHE = 'onelife-v0.27.3';
-const FILES = ['./', 'gate.js', 'index.html', 'updater.js', 'style.css', 'app.js', 'office.js', 'office2.js', 'ai.js', 'report.js', 'voice.js', 'stt-worker.js', 'mkt.js', 'contacts.js', 'blogtools.js', 'blogplan.js', 'blogai.js', 'blogauto.js', 'shorts.js', 'blog_rules.json', 'biz.js', 'rcpt.js', 'rcptform.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/shortcut-receipt-96.png', 'icons/shortcut-receipt-192.png', 'icons/shortcut-ledger-96.png', 'icons/shortcut-ledger-192.png'];
+const CACHE = 'onelife-v0.28.0';
+const FILES = ['./', 'gate.js', 'index.html', 'updater.js', 'style.css', 'app.js', 'office.js', 'office2.js', 'ai.js', 'report.js', 'voice.js', 'stt-worker.js', 'mkt.js', 'contacts.js', 'blogtools.js', 'blogplan.js', 'blogai.js', 'blogauto.js', 'shorts.js', 'blog_rules.json', 'mats.js', 'biz.js', 'rcpt.js', 'rcptform.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/shortcut-receipt-96.png', 'icons/shortcut-receipt-192.png', 'icons/shortcut-ledger-96.png', 'icons/shortcut-ledger-192.png'];
 
 // 화면·js·css 를 하나라도 못 받으면 설치를 멈춘다 → 옛 판을 그대로 쓰고, 다음에 열 때 다시 받는다. 아이콘·자료(json)는 못 받으면 옛 저장본을 옮겨 쓴다.
 self.addEventListener('install', (e) => {

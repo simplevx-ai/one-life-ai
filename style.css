@@ -127,3 +127,26 @@ td.r, th.r { text-align: right; }
   table { font-size: 11px; }
   td, th { border: 1px solid #999; }
 }
+
+.item.row.spread { display: flex; } .item.row.spread > :first-child { min-width: 0; overflow-wrap: anywhere; } .item.row.spread > b, .item.row.spread > .btn, .item.row.spread > .row { flex: none; } /* .item의 block이 이겨 글자와 금액이 붙던 것 */
+
+/* 자재 값 비교(mats.js) */
+#mt_head { margin-bottom: 10px; }
+[hidden].btn { display: none; }
+.mt-h { font-size: 16px; margin: 18px 0 8px; }
+.mt-3 { display: grid; grid-template-columns: .7fr 1fr 1fr; gap: 8px; }
+.mt-3 input { padding-left: 8px; padding-right: 8px; }
+.mt-3 > div, .mt-item .grid2 > div { min-width: 0; }
+.mt-sum { margin: 12px 0 8px; }
+.mt-up { color: var(--red); } .mt-down { color: var(--blue); }
+.mt-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.mt-item > summary { cursor: pointer; list-style: none; }
+.mt-item > summary::-webkit-details-marker { display: none; }
+.mt-item[open] > summary { margin-bottom: 8px; }
+.mt-top { display: flex; justify-content: space-between; gap: 10px; }
+.mt-top b { overflow-wrap: anywhere; min-width: 0; } .mt-top b:last-child { flex: none; max-width: 60%; }
+.mt-sub { display: block; overflow-wrap: anywhere; }
+.mt-c { font-size: 14px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.mt-c.up b { color: var(--red); } .mt-c.down b { color: var(--blue); } .mt-c.warn { color: var(--red); }
+.mt-line { display: block; padding: 10px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.mt-line.row { display: flex; }

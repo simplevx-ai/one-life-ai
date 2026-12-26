@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const APP_VERSION = '0.27.3';
+const APP_VERSION = '0.28.0';
 const STATUSES = ['접수', '견적', '예약', '완료', '취소'];
 const METHODS = ['계좌이체', '현금', '카드', '기타'];
 const PHOTO_KINDS = ['시공 전', '시공 후', '기타', '고객 사진'];
@@ -64,6 +64,15 @@ const DB = (() => {
     all: (s) => run(s, 'readonly', (st) => st.getAll()),
     get: (s, id) => run(s, 'readonly', (st) => st.get(id)),
     put: (s, v) => run(s, 'readwrite', (st) => st.put(v)),
+    // 여러 개를 한 번에: 하나라도 못 넣으면 모두 넣지 않는다. list = [[저장소, 값], …]
+    putAll: async (list) => {
+      const d = await open();
+      return new Promise((res, rej) => {
+        const t = d.transaction([...new Set(list.map((x) => x[0]))], 'readwrite');
+        t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('저장 취소됨'));
+        list.forEach(([s, v]) => t.objectStore(s).put(v));
+      });
+    },
     del: (s, id) => run(s, 'readwrite', (st) => st.delete(id)),
     by: (s, idx, v) => run(s, 'readonly', (st) => st.index(idx).getAll(v)),
     clear: (s) => run(s, 'readwrite', (st) => st.clear()),
@@ -154,6 +163,8 @@ const routes = [
   [/^#\/rcpt\/([\w-]+)$/, 'sales', (m) => viewRcpt(m[1])],
   [/^#\/exp\/new$/, 'sales', () => viewExpense(null)],
   [/^#\/exp\/([\w-]+)$/, 'sales', (m) => viewExpense(m[1])],
+  // 자재 값 비교 (mats.js)
+  [/^#\/mats$/, 'sales', viewMats],
   [/^#\/settings$/, 'settings', viewSettings],
   [/^#\/notes$/, 'home', viewNotes],
   [/^#\/note\/new$/, 'home', () => viewNote(null, new URLSearchParams(location.hash.split('?')[1] || '').get('m'))],

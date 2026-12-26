@@ -1,7 +1,7 @@
 /* ONE LIFE AI — 현장노트 (개인사업: 컴퓨터·방충망·TV 설치·LED 시계·타일 복원)
  * 접수 → 현장 체크(작업 종류별) → 견적(단가표 자동) → 입금·장부 → 재방문 알림까지.
  * 현장노트 홈(오늘), 달력(끌어서 날짜 옮기기·관리사무소 근무일), 견적서·영수증 이미지, 고객 타임라인, 장부(지출·순이익·엑셀).
- * app.js보다 먼저 불러온다. 데이터: jobs.fc(현장 체크)·jobs.est(견적), expense 저장소, settings 'prices'·'bizCfg'·'biz'.
+ * app.js보다 먼저 불러온다. 데이터: jobs.fc(현장 체크)·jobs.est(견적), expense 저장소(품목별 값은 mats.js), settings 'prices'·'bizCfg'·'biz'.
  * 2차(미포함): 음성 접수, 구글 캘린더 동기화, 후기 요청 문자.
  */
 'use strict';
@@ -53,7 +53,7 @@ async function viewBiz() {
   const cmap = Object.fromEntries(custs.map((c) => [c.id, c]));
   const today = todayStr(), tmr = addDays(1);
   const sched = (d) => jobs.filter((j) => j.status !== '취소' && (j.scheduledAt || '').slice(0, 10) === d).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
-  const tj = sched(today), mj = sched(tmr);
+  const tj = sched(today), mj = sched(tmr), rise = await matAlertHtml(exps);
   const m = monthStr();
   const mSales = pays.filter((p) => (p.date || '').startsWith(m)).reduce((a, p) => a + (+p.amount || 0), 0);
   const mExp = exps.filter((x) => (x.date || '').startsWith(m)).reduce((a, x) => a + (+x.amount || 0), 0);
@@ -74,6 +74,7 @@ async function viewBiz() {
         <div><div class="muted">미수금</div><b style="font-size:19px;color:${unpaid ? '#FFD1D1' : '#fff'}">${won(unpaid)}</b></div>
         <div><div class="muted">작업 건수</div><b style="font-size:19px">${mCount}건</b></div></div>
       <div class="muted" style="margin-top:4px">지출 ${won(mExp)} · 순이익 ${won(mSales - mExp)}</div></div>
+    ${rise}
     <div class="card"><div class="row spread"><h2 style="margin:0">📅 오늘 일정 ${tj.length}</h2><a class="btn small primary" href="#/job/new">+ 작업 접수</a></div>
       <div style="margin-top:8px">${tj.map(card).join('') || '<div class="muted">오늘 일정이 없습니다.</div>'}</div></div>
     ${mj.length ? `<div class="card"><h2>🔔 내일 일정 ${mj.length} <span class="muted">(전날 알림)</span></h2>${mj.map(card).join('')}</div>` : ''}
@@ -81,7 +82,8 @@ async function viewBiz() {
     <button class="btn block" type="button" disabled style="margin-bottom:12px">🎤 음성 접수 (2차 예정)</button>
     <div class="card"><div class="tiles">
       <a class="tile" href="#/cal"><i>🗓</i>일정 달력</a><a class="tile" href="#/jobs"><i>📋</i>작업 목록</a><a class="tile" href="#/customers"><i>👤</i>고객</a>
-      <a class="tile" href="#/ledger"><i>📒</i>장부</a><a class="tile" href="#/rcpt"><i>🧾</i>간이영수증</a><a class="tile" href="#/prices"><i>💲</i>단가표</a><a class="tile" href="#/bizset"><i>🏢</i>근무일 설정</a></div></div>`;
+      <a class="tile" href="#/ledger"><i>📒</i>장부</a><a class="tile" href="#/rcpt"><i>🧾</i>간이영수증</a><a class="tile" href="#/prices"><i>💲</i>단가표</a><a class="tile" href="#/mats"><i>📦</i>자재 값</a><a class="tile" href="#/bizset"><i>🏢</i>근무일 설정</a></div></div>`;
+  matAlertBind(exps);
 }
 
 /* 연락할 고객: 다음 연락일이 됐거나, 재방문 시즌(방충망 봄 전·컴퓨터 1년 점검) */
@@ -497,6 +499,7 @@ async function viewLedger() {
   const [jobs, pays, exps, custs] = await Promise.all([DB.all('jobs'), DB.all('payments'), DB.all('expense'), DB.all('customers')]);
   const jmap = Object.fromEntries(jobs.map((j) => [j.id, j])), cmap = Object.fromEntries(custs.map((c) => [c.id, c]));
   let ym = sessionStorage.getItem('ledgerM') || monthStr();
+  let rise = await matAlertHtml(exps);
   const draw = () => {
     const inM = (d) => (d || '').startsWith(ym);
     const P = pays.filter((p) => inM(p.date)), E = exps.filter((x) => inM(x.date));
@@ -509,13 +512,15 @@ async function viewLedger() {
     view().innerHTML = `
       <div class="row" style="margin-bottom:10px"><input type="month" id="lg_m" value="${ym}" style="flex:1"><a class="btn small" href="#/rcpt">🧾 영수증</a><a class="btn small primary" href="#/exp/new">+ 지출</a></div>
       <div class="card hero"><div class="grid2" style="grid-template-columns:repeat(3,1fr)"><div><div class="muted">수입</div><b style="font-size:19px">${won(inc)}</b></div><div><div class="muted">지출</div><b style="font-size:19px">${won(out)}</b></div><div><div class="muted">순이익</div><b style="font-size:19px">${won(inc - out)}</b></div></div></div>
+      ${rise}
       <div class="card"><h2>작업 종류별</h2><table><thead><tr><th>종류</th><th class="r">수입</th><th class="r">지출</th><th class="r">순이익</th></tr></thead><tbody>
         ${Object.entries(byT).map(([k, v]) => `<tr><td>${TYPE_ICON[k] || '📦'} ${esc(k)}</td><td class="r">${won(v.inc)}</td><td class="r">${won(v.exp)}</td><td class="r"><b>${won(v.inc - v.exp)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">기록 없음</td></tr>'}</tbody></table>
         <div class="muted" style="font-size:12px;margin-top:6px">지출을 작업에 연결하면 그 종류의 순이익에, 연결하지 않으면 '공통'에 들어갑니다.</div></div>
       <div class="card"><h2>미수금 ${unpaid.length}건 · ${won(unpaid.reduce((a, x) => a + x.left, 0))}</h2>${unpaid.map(({ j, left }) => `<a class="item row spread" href="#/job/${j.id}"><span>${tIcon(j.type)} ${esc(nameOf(cmap[j.customerId]))} · ${esc(j.type || '')}</span><b style="color:var(--red)">${won(left)}</b></a>`).join('') || '<div class="muted">없음</div>'}</div>
       <div class="card"><h2>수입 ${P.length}</h2>${P.sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((p) => { const j = jmap[p.jobId] || {}; return `<a class="item row spread" href="#/job/${p.jobId}"><span>${esc(fmtDate(p.date))} ${tIcon(j.type)} ${esc(nameOf(cmap[j.customerId]))} <span class="muted">${esc(p.method || '')}</span></span><b>${won(p.amount)}</b></a>`; }).join('') || '<div class="muted">없음</div>'}</div>
-      <div class="card"><h2>지출 ${E.length}</h2>${E.sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((x) => `<a class="item row spread" href="#/exp/${x.id}"><span>${esc(fmtDate(x.date))} <span class="badge">${esc(x.cat)}</span> ${esc(x.memo || '')}${x.jobId && jmap[x.jobId] ? ` <span class="muted">→ ${esc(nameOf(cmap[jmap[x.jobId].customerId]))}</span>` : ''}</span><b>${won(x.amount)}</b></a>`).join('') || '<div class="muted">없음</div>'}</div>
+      <div class="card"><div class="row spread" style="margin-bottom:10px"><h2 style="margin:0">지출 ${E.length}</h2><a class="btn small" href="#/mats">📦 자재 값</a></div>${E.sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((x) => `<a class="item row spread" href="#/exp/${x.id}"><span>${esc(fmtDate(x.date))} <span class="badge">${esc(x.cat)}</span> ${esc(x.memo || '')}${matItems(x).length ? ` <span class="muted">품목 ${matItems(x).length}개</span>` : ''}${x.jobId && jmap[x.jobId] ? ` <span class="muted">→ ${esc(nameOf(cmap[jmap[x.jobId].customerId]))}</span>` : ''}</span><b>${won(x.amount)}</b></a>`).join('') || '<div class="muted">없음</div>'}</div>
       <div class="card"><h2>종합소득세용 엑셀</h2><div class="row"><select id="lg_y" style="flex:1">${[...new Set([ym.slice(0, 4), String(new Date().getFullYear() - 1)])].map((y) => `<option>${y}</option>`).join('')}</select><button class="btn" id="lg_csv" type="button">⬇ 연간 수입·지출 CSV</button></div></div>`;
+    matAlertBind(exps, () => { rise = ''; });
     $('#lg_m').onchange = (e) => { ym = e.target.value; sessionStorage.setItem('ledgerM', ym); draw(); };
     $('#lg_csv').onclick = () => {
       const y = $('#lg_y').value;
@@ -529,32 +534,40 @@ async function viewLedger() {
   draw();
 }
 async function viewExpense(id) {
-  const [x0, jobs, custs] = await Promise.all([id ? DB.get('expense', id) : null, DB.all('jobs'), DB.all('customers')]);
+  const [x0, jobs, custs, exps] = await Promise.all([id ? DB.get('expense', id) : null, DB.all('jobs'), DB.all('customers'), DB.all('expense')]);
   const cmap = Object.fromEntries(custs.map((c) => [c.id, c]));
   const x = x0 || { date: todayStr(), cat: '자재', method: '카드' };
   setTitle(x0 ? '지출' : '지출 추가', true);
   const recent = jobs.filter((j) => j.status !== '취소').sort((a, b) => (b.scheduledAt || b.createdAt || '').localeCompare(a.scheduledAt || a.createdAt || '')).slice(0, 30);
-  let photo = null;
+  // 명세서를 읽히던 중이면 그 지출을 이어서 연다
+  const rid = x0 ? x0.id : matJob.isNew && matJob.id ? matJob.id : uid();
+  const photos = matJob.id === rid ? matJob.photos : [];
   view().innerHTML = `<form class="card" id="xf" autocomplete="off">
     <div class="grid2"><div><label for="x_date">날짜</label><input id="x_date" type="date" value="${esc(x.date)}"></div><div><label for="x_cat">분류</label><select id="x_cat">${opts(EXP_CATS, x.cat)}</select></div></div>
     <div class="grid2"><div><label for="x_amt">금액(원)</label><input id="x_amt" type="number" inputmode="numeric" value="${esc(x.amount)}"></div><div><label for="x_m">결제</label><select id="x_m">${opts(['카드', '현금', '계좌이체'], x.method)}</select></div></div>
     <label for="x_memo">내용</label><input id="x_memo" value="${esc(x.memo)}" placeholder="예: SSD 1TB, 주유">
+    <div id="x_mats"></div>
     <label for="x_job">연결 작업(선택)</label><select id="x_job"><option value="">없음(공통)</option>${recent.map((j) => `<option value="${j.id}"${j.id === x.jobId ? ' selected' : ''}>${esc((j.scheduledAt || j.createdAt || '').slice(5, 10))} ${tIcon(j.type)} ${esc(nameOf(cmap[j.customerId]))} ${esc(j.type || '')}</option>`).join('')}</select>
     <label class="btn" style="margin:10px 0 0;color:var(--ink)">🧾 영수증 사진<input id="x_ph" type="file" accept="image/*" capture="environment" hidden></label> <span class="muted" id="x_phn"></span>
     <div class="photos" id="x_photos" style="margin-top:8px"></div>
     <button class="btn primary block" type="submit" style="margin-top:12px">💾 저장</button></form>
     ${x0 ? '<button class="btn danger block" id="x_del" type="button">삭제</button>' : ''}`;
-  $('#x_ph').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { try { photo = await shrink(f, 1600, 0.8); $('#x_phn').textContent = '사진 1장 추가'; } catch (er) { toast(er.message); } } };
+  const phN = () => { const n = $('#x_phn'); if (n) n.textContent = photos.length ? `사진 ${photos.length}장 추가` : ''; };
+  phN();
+  const mats = matBox($('#x_mats'), { id: rid, x, exps, photos, onPhotos: phN });
+  $('#x_ph').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { try { photos.push(await shrink(f, 1600, 0.8)); phN(); } catch (er) { toast(er.message); } } };
   if (x0) { const ps = await DB.by('photos', 'jobId', x0.id); $('#x_photos').innerHTML = ps.map((p) => `<div class="photo"><img src="${URL.createObjectURL(p.blob)}" alt="영수증"></div>`).join(''); }
   $('#xf').onsubmit = async (e) => {
     e.preventDefault();
+    if (mats.busy()) { toast('명세서를 읽는 중입니다. 다 읽은 뒤 저장하거나 멈추기를 누르세요'); return; }
     if (!+$('#x_amt').value) { toast('금액을 넣어 주세요'); return; }
-    const rec = { ...(x0 || { id: uid(), createdAt: nowISO() }), date: $('#x_date').value, cat: $('#x_cat').value, amount: +$('#x_amt').value, method: $('#x_m').value, memo: $('#x_memo').value.trim(), jobId: $('#x_job').value, updatedAt: nowISO() };
-    await DB.put('expense', rec);
-    if (photo) await DB.put('photos', { id: uid(), jobId: rec.id, kind: '영수증', blob: photo, createdAt: nowISO() });
-    toast('저장했습니다'); location.replace('#/ledger');
+    if (mats.noName()) { toast('이름이 빈 품목이 있습니다. 이름을 넣거나 빼 주세요'); return; }
+    const rec = { ...(x0 || { id: rid, createdAt: nowISO() }), ...mats.get(), date: $('#x_date').value, cat: $('#x_cat').value, amount: +$('#x_amt').value, method: $('#x_m').value, memo: $('#x_memo').value.trim(), jobId: $('#x_job').value, updatedAt: nowISO() };
+    try { await DB.putAll([['expense', rec], ...photos.map((blob) => ['photos', { id: uid(), jobId: rec.id, kind: '영수증', blob, createdAt: nowISO() }])]); } catch (er) { toast('저장하지 못했습니다. 폰 저장 공간을 확인하고 다시 눌러 주세요'); console.warn(er); return; }
+    if (matJob.id === rid) matClear();
+    toast(mats.ups() ? `저장했습니다 · 값이 오른 자재 ${mats.ups()}개` : '저장했습니다'); location.replace('#/ledger');
   };
-  if (x0) $('#x_del').onclick = async () => { if (confirm('이 지출을 지울까요?')) { for (const p of await DB.by('photos', 'jobId', x0.id)) await DB.del('photos', p.id); await DB.del('expense', x0.id); location.replace('#/ledger'); } };
+  if (x0) $('#x_del').onclick = async () => { if (confirm('이 지출을 지울까요?')) { for (const p of await DB.by('photos', 'jobId', x0.id)) await DB.del('photos', p.id); await DB.del('expense', x0.id); if (matJob.id === x0.id) matClear(); location.replace('#/ledger'); } };
 }
 
 /* 사진 위에 손상 부위 표시(빨간 펜) → 새 사진으로 저장 */

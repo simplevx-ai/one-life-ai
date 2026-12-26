@@ -286,10 +286,10 @@ async function clCall(action, extra, ms = 40000) {
   if (!d.ok) throw new Error(d.error || '시트 오류');
   return d;
 }
-async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000) {
+async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000, px = 1280) { // px = 사진 긴 변(명세서는 글자가 작아 더 크게)
   const photos = [];
   for (const b of (blobs || []).slice(0, 10)) {
-    try { const s = await shrink(b, 1280, 0.82); photos.push({ b64: String(await blobToDataURL(s)).split(',')[1], mime: 'image/jpeg' }); } catch { /* 못 여는 사진은 건너뜀 */ }
+    try { const s = await shrink(b, px, 0.82); photos.push({ b64: String(await blobToDataURL(s)).split(',')[1], mime: 'image/jpeg' }); } catch { /* 못 여는 사진은 건너뜀 */ }
   }
   if (onStatus) onStatus(`집 PC 클로드에 맡기는 중…${photos.length ? ` (사진 ${photos.length}장)` : ''}`);
   const a = await clCall('claudeAsk', { prompt, photos, app }, 120000);
@@ -307,5 +307,5 @@ async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000) {
     if (onStatus) onStatus(g.status === '대기' ? `집 PC가 가져가길 기다리는 중… ${sec}초` : `집 PC 클로드가 글 쓰는 중… ${sec}초 (보통 1~3분)`);
   }
   await claudePc.cancel();
-  throw new Error('20분 안에 답이 안 와서 멈췄습니다');
+  throw new Error(`${Math.round(ms / 60000)}분 안에 답이 안 와서 멈췄습니다`);
 }

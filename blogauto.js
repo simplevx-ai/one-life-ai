@@ -488,10 +488,11 @@ async function viewBlogAuto() {
   // claudePc.job = 쓰는 중인 글. 다른 화면에 갔다 와도 '쓰는 중'이 이어져 두 번 맡기지 않는다
   const clBusy = (on) => { const b = $('#baClaude'); if (!b) return; if (on) b.dataset.busy = '1'; else delete b.dataset.busy; b.textContent = on ? '⏹ 멈추기 (클로드가 쓰는 중)' : '🤖 클로드로 바로 쓰기 (집 PC · 내 계정)'; };
   const clSay = (m) => { const s = $('#baClaudeSt'); if (s) s.textContent = m; };
-  if (claudePc.job) { clBusy(true); clSay('앞에 맡긴 글을 집 PC 클로드가 쓰는 중…'); }
+  if (claudePc.job && claudePc.job !== 'mat') { clBusy(true); clSay('앞에 맡긴 글을 집 PC 클로드가 쓰는 중…'); }
   $('#baClaude').onclick = async () => {
     const btn = $('#baClaude');
     if (btn.dataset.busy) { if (claudePc.cancel) await claudePc.cancel(); return; }
+    if (claudePc.job) { toast('집 PC 클로드가 명세서를 읽는 중입니다. 끝난 뒤 다시 눌러 주세요'); return; }
     if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
     if (!chans().length) { toast('올릴 곳을 하나 이상 고르세요'); return; }
     const scrNoPhoto = !!pre && kind() === 'case' && !baType(pre, sk()).photo;
