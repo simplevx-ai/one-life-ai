@@ -23,14 +23,18 @@ async function decodeAudio(blob) {
 let sttWorker = null;
 function transcribe(pcm, model, onMsg) {
   return new Promise((res, rej) => {
-    if (!sttWorker) sttWorker = new Worker('stt-worker.js', { type: 'module' });
+    // 처음 켤 때 인터넷이 끊기거나 느리면 일꾼을 버리고 알린다(그대로 두면 다음에 눌러도 답이 영영 안 옴)
+    let wait = null;
+    const drop = (msg) => { clearTimeout(wait); if (sttWorker) sttWorker.terminate(); sttWorker = null; rej(new Error(msg)); };
+    const NET = '인터넷이 약해 음성 인식 도구를 받지 못했습니다. 잠시 뒤 다시 눌러 주세요';
+    if (!sttWorker) { sttWorker = new Worker('stt-worker.js', { type: 'module' }); wait = setTimeout(() => drop(NET), 60000); }
     sttWorker.onmessage = (e) => {
-      const m = e.data;
+      const m = e.data; clearTimeout(wait);
       if (m.type === 'done') res(m.text);
-      else if (m.type === 'error') rej(new Error(m.msg));
+      else if (m.type === 'error') rej(new Error(/fetch|network|(load|locate) file/i.test(m.msg) ? NET : m.msg));
       else onMsg(m);
     };
-    sttWorker.onerror = (e) => rej(new Error(e.message || '음성 인식을 시작할 수 없습니다'));
+    sttWorker.onerror = (e) => drop(e.message || NET);
     sttWorker.postMessage({ audio: pcm, model }, [pcm.buffer]);
   });
 }
@@ -131,7 +135,7 @@ async function viewVoiceNew() {
         });
         clearInterval(timer);
         await finishNote(note, text);
-        location.replace(`#/voice/${note.id}`);
+        if (st.isConnected) location.replace(`#/voice/${note.id}`); else toast('음성 기록을 글로 바꿨습니다'); // 다른 화면에서 쓰던 글을 지우지 않게
       } catch (e) { clearInterval(timer); throw e; }
     } catch (e) {
       st.innerHTML = `<div style="color:var(--red)">변환 실패: ${esc(e.message)}</div><div class="muted">녹음은 저장했습니다. 음성 기록 목록에서 다시 변환할 수 있습니다.</div><a class="btn small" href="#/voice/${note.id}" style="margin-top:8px">기록 열기</a>`;
@@ -241,7 +245,8 @@ async function viewVoice(id) {
       const { pcm, sec } = await decodeAudio(n.audio);
       n.sec = sec;
       const text = await transcribe(pcm, STT_MODELS[$('#v_model').value], (m) => { $('#v_st').textContent = m.type === 'progress' ? `모델 내려받는 중 ${Math.round(m.pct)}%` : m.msg + '…'; });
-      await finishNote(n, text); render();
+      const here = $('#v_redo'); await finishNote(n, text);
+      if (here && location.hash.split('?')[0] === '#/voice/' + n.id) render(); else toast('음성 기록을 글로 바꿨습니다');
     } catch (e) { $('#v_st').textContent = '실패: ' + e.message; $('#v_redo').disabled = false; }
   };
 }

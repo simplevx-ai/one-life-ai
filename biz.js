@@ -405,7 +405,7 @@ async function viewCal() {
   const gb = $('#gcalBtn');
   if (gb) gb.onclick = async () => {
     gb.disabled = true; gb.textContent = '받는 중…';
-    try { toast(`구글 캘린더 ${await syncGcal()}건을 받았습니다`); render(); }
+    try { toast(`구글 캘린더 ${await syncGcal()}건을 받았습니다`); if (gb.isConnected) render(); }
     catch (e) { alert('구글 캘린더 받기 실패: ' + (/옛 버전|새 버전/.test(e.message) ? '시트의 Apps Script를 v4 코드로 바꾸고 새 버전으로 배포해 주세요' : e.message)); gb.disabled = false; gb.textContent = '📆 구글 캘린더 받기'; }
   };
 }

@@ -9,8 +9,9 @@ const BA_STYLE = { navy: '#1F3864', accent: '#E8590C', tipBg: '#FFF4E6', tipLine
 
 /* ── 정책 규칙 ── */
 async function baRules() {
-  try { const r = await fetch('blog_rules.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); await setSetting('blogRulesCache', j); return j; } } catch { /* 오프라인 */ }
-  return getSetting('blogRulesCache', null);
+  const old = await getSetting('blogRulesCache', null);
+  const net = (async () => { try { const r = await fetch('blog_rules.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); await setSetting('blogRulesCache', j); return j; } } catch { /* 오프라인 */ } return old; })();
+  return old ? Promise.race([net, new Promise((r) => setTimeout(() => r(old), 3000))]) : net; // 느리면 3초만 기다리고 저장해 둔 규칙으로(새 규칙은 받는 대로 저장)
 }
 function baRuleText(rules, chans) {
   if (!rules) return '';
@@ -62,7 +63,7 @@ async function baCopyRich(body, ch) {
 
 /* ── 움짤(GIF) ── */
 async function baMakeGif(blobs, opt = {}) {
-  const { GIFEncoder, quantize, applyPalette } = await import(GIFENC_URL);
+  const { GIFEncoder, quantize, applyPalette } = await Promise.race([import(GIFENC_URL), new Promise((_, no) => setTimeout(no, 20000))]).catch(() => { throw new Error('움짤 도구를 받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요'); });
   const W = opt.w || 600, H = opt.h || Math.round(W * 0.75), hold = opt.hold || 900, fades = opt.fade === false ? 0 : 3;
   const imgs = [];
   for (const b of blobs) imgs.push(await createImageBitmap(b));

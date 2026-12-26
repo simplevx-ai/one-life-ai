@@ -3,7 +3,7 @@
  */
 'use strict';
 
-const APP_VERSION = '0.27.1';
+const APP_VERSION = '0.27.2';
 const STATUSES = ['접수', '견적', '예약', '완료', '취소'];
 const METHODS = ['계좌이체', '현금', '카드', '기타'];
 const PHOTO_KINDS = ['시공 전', '시공 후', '기타', '고객 사진'];
@@ -740,8 +740,9 @@ async function viewJob(id) {
     }
     c = { ...(c || { id: uid(), createdAt: now }), name: f.name.trim(), phone: digits(f.phone), area: f.area.trim(), address: f.address.trim(), source: f.source, updatedAt: now };
     await DB.put('customers', c);
+    const cur = job && !job.sheetId ? await DB.get('jobs', job.id) : null; // 적는 동안 동기화가 붙인 시트 번호를 잃지 않게(잃으면 시트에 두 번 들어감)
     const data = {
-      ...(job || { id: uid(), createdAt: now }),
+      ...(job || { id: uid(), createdAt: now }), ...(cur && cur.sheetId ? { sheetId: cur.sheetId, sheetBase: cur.sheetBase } : {}),
       customerId: c.id, status: f.status, type: f.type, product: f.product.trim(), area: f.area.trim(), address: f.address.trim(), source: f.source,
       wishDate: f.wishDate, scheduledAt: f.scheduledAt, quote: f.quote === '' ? '' : Number(f.quote), memo: f.memo.trim(), summary: f.summary.trim(), check: f.check.trim(),
       problem: f.problem.trim(), solution: f.solution.trim(), duration: f.duration.trim(), keywords: f.keywords.trim(), blogUrl: f.blogUrl.trim(),
@@ -981,24 +982,25 @@ function missingOf(v, photoCount, photoLink) {
 const sheetTime = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 16).replace(' ', 'T') : '');
 const isoToSheet = (s) => (s ? s.slice(0, 16).replace('T', ' ') : '');
 
-async function callSheet(action, extra) {
+async function callSheet(action, extra, ms = 40000) {
   const cfg = await getSetting('sheet', {});
   if (!cfg.url || !cfg.key) throw new Error('설정에서 시트 웹 앱 주소와 비밀 키를 먼저 넣어 주세요');
   let r, t;
   // 구글 스크립트는 오래 안 쓰면 처음 응답이 10~20초 걸릴 수 있어 40초까지 기다리고, 넘으면 멈춘 채로 두지 않고 알려 준다.
   // 시트에 줄을 쓰는 요청이 두 번 들어가지 않게 자동 재시도는 하지 않는다.
-  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 40000);
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms);
   try {
     // kind '연결 테스트'를 같이 보내 옛 스크립트(v1)가 시트에 줄을 추가하지 않게 한다
     r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, kind: '연결 테스트', action, ...extra }), signal: ac.signal });
     t = await r.text();
   } catch (e) {
-    throw new Error(e && e.name === 'AbortError' ? '시트 연결이 너무 느립니다(40초). 잠시 뒤 다시 시도하세요 — 시트에 이미 들어갔을 수 있으니 시트를 먼저 확인하세요' : '인터넷 연결이나 웹 앱 주소를 확인하세요');
+    const er = new Error(e && e.name === 'AbortError' ? `시트 연결이 너무 느립니다(${ms / 1000}초). 잠시 뒤 다시 시도하세요 — 시트에 이미 들어갔을 수 있으니 시트를 먼저 확인하세요` : '인터넷 연결이나 웹 앱 주소를 확인하세요');
+    er.sent = navigator.onLine !== false; throw er; // sent = 보냈지만 답을 못 받음(서버에서는 됐을 수도 있음)
   } finally { clearTimeout(timer); }
   if (t.trim() === 'test ok') throw new Error('시트 스크립트가 옛 버전입니다. 새 코드로 바꾸고 새 버전으로 배포해 주세요');
   if (t.trim() === 'denied') throw new Error('비밀 키가 다릅니다');
   let d;
-  try { d = JSON.parse(t); } catch { throw new Error('시트 응답을 읽지 못했습니다(웹 앱 주소·배포 설정 확인)'); }
+  try { d = JSON.parse(t); } catch { const er = new Error(r.ok ? '시트 응답을 읽지 못했습니다(웹 앱 주소·배포 설정 확인)' : `구글 서버가 잠깐 답을 못 했습니다(${r.status}). 잠시 뒤 다시 시도하세요`); er.sent = true; throw er; }
   if (!d.ok) throw new Error(d.error === 'denied' ? '비밀 키가 다릅니다' : d.error || '시트 오류');
   return d;
 }
@@ -1011,6 +1013,8 @@ async function syncSheet() {
   const cmap = Object.fromEntries(custs.map((c) => [c.id, c]));
   const photoCnt = (id) => photos.filter((p) => p.jobId === id).length;
   const byId = Object.fromEntries(jobs.filter((j) => j.sheetId).map((j) => [j.sheetId, j]));
+  const jobWas = Object.fromEntries(jobs.map((j) => [j.id, JSON.stringify(j)])), custWas = Object.fromEntries(custs.map((c) => [c.id, JSON.stringify(c)]));
+  const minOf = (s) => { const m = String(s || '').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{1,2}):(\d{2})/); return m ? m.slice(1).map(Number).join('-') : ''; };
   const now = nowISO();
   const updates = [], appends = [], cases = [], touched = new Map();
   let created = 0, fromSheet = 0;
@@ -1021,7 +1025,9 @@ async function syncSheet() {
     if (!j) {
       // 아직 연결 안 된 시트 줄: 같은 번호의 진행 중 앱 작업이 있으면 연결, 없으면 새로 만든다
       const ph = digits(r[3]);
-      j = ph && jobs.find((x) => !x.sheetId && !touched.has(x.id) && ['접수', '견적', '예약'].includes(x.status) && digits((cmap[x.customerId] || {}).phone) === ph);
+      // 지난번에 앱이 보냈는데 답이 끊겨 번호를 못 받은 줄이면(접수한 시각·이름·전화·지역·종류가 같음) 그 작업에 잇는다 — 두 번 등록 막기
+      j = minOf(r[1]) && jobs.find((x) => { if (x.sheetId || touched.has(x.id) || minOf(isoToSheet(x.createdAt)) !== minOf(r[1])) return false; const a = appVals(x, cmap[x.customerId] || {}); return ['C', 'D', 'E', 'F'].every((k) => normV(k, a[k]) === normV(k, sv[k])); });
+      j = j || ph && jobs.find((x) => !x.sheetId && !touched.has(x.id) && ['접수', '견적', '예약'].includes(x.status) && digits((cmap[x.customerId] || {}).phone) === ph);
       if (j) { j.sheetId = r[0]; j.sheetBase = null; }
       else {
         let c = ph ? custs.find((x) => digits(x.phone) === ph) : null;
@@ -1075,11 +1081,20 @@ async function syncSheet() {
     });
   }
 
-  const res = await callSheet('push', { updates, appends, cases });
+  const res = await callSheet('push', { updates, appends, cases }, 120000);
   for (const a of res.appended || []) { const j = jobs.find((x) => x.id === a.tmp); if (j) j.sheetId = a.id; }
+  // 기다리는 동안 앱에서 고치거나 지운 작업·고객은 옛 값으로 덮어쓰지 않는다. 시트 번호만 이어 두면 다음 동기화가 맞춘다
+  const [jobNow, custNow] = (await Promise.all([DB.all('jobs'), DB.all('customers')])).map((l) => Object.fromEntries(l.map((x) => [x.id, x])));
+  const added = new Set((res.appended || []).map((a) => a.tmp)), colsOf = Object.fromEntries(updates.map((u) => [u.id, u.cols]));
   for (const [id, c] of touched) {
-    const j = jobs.find((x) => x.id === id);
-    if (c && c.id) await DB.put('customers', c);
+    const j = jobs.find((x) => x.id === id), cur = jobNow[id];
+    const custOk = !c || !custWas[c.id] || JSON.stringify(custNow[c.id]) === custWas[c.id];
+    if (jobWas[id] && (JSON.stringify(cur) !== jobWas[id] || !custOk)) {
+      if (cur && !cur.sheetId && j.sheetId) await DB.put('jobs', { ...cur, sheetId: j.sheetId, sheetBase: added.has(id) ? j.sheetBase : null });
+      else if (cur && cur.sheetBase && colsOf[cur.sheetId]) await DB.put('jobs', { ...cur, sheetBase: { ...cur.sheetBase, ...colsOf[cur.sheetId] } });
+      continue;
+    }
+    if (c && c.id && custOk) await DB.put('customers', c);
     await DB.put('jobs', j);
   }
   await setSetting('lastSync', Date.now());
@@ -1112,6 +1127,8 @@ function gcalInfo(e) {
 }
 
 async function runSync(btn) {
+  if (runSync.busy) { toast('앞에 누른 동기화를 아직 하는 중입니다'); return; } // 느릴 때 두 번 눌러 시트에 두 번 들어가지 않게
+  runSync.busy = true; const at = location.hash;
   if (btn) { btn.disabled = true; btn.textContent = '동기화 중…'; }
   try {
     const r = await syncSheet();
@@ -1119,11 +1136,13 @@ async function runSync(btn) {
     try { cal = ` · 캘린더 ${await syncGcal()}건`; }
     catch (e) { cal = /옛 버전|새 버전/.test(e.message) ? ' · 캘린더: 시트 스크립트 v4로 바꿔야 함' : ` · 캘린더 실패(${e.message})`; }
     toast(`동기화 완료: 새로 가져옴 ${r.created} · 시트 반영 ${r.fromSheet} · 시트로 보냄 ${r.sent + r.added} · 작업사례 ${r.cases}${cal}`);
-    render();
+    // 기다리는 동안 다른 화면으로 갔거나 글을 쓰는 중이면 다시 그리지 않는다(쓰던 내용이 지워짐)
+    if (location.hash === at && !document.querySelector('#view input:focus, #view textarea:focus')) render();
+    else if (btn) { btn.disabled = false; btn.textContent = '🔄 구글 시트 동기화'; }
   } catch (e) {
     alert('동기화 실패: ' + e.message);
     if (btn) { btn.disabled = false; btn.textContent = '🔄 구글 시트 동기화'; }
-  }
+  } finally { runSync.busy = false; }
 }
 
 /* ───────── 설정·백업 ───────── */
@@ -1291,7 +1310,9 @@ async function importBackup(text) {
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadSW || reloaded) return;
-      if (/#\/(new|edit|copy)|#\/(job|ledger)\/|#\/rcpt\/new/.test(location.hash) || document.querySelector('input:focus, textarea:focus')) { toast('새 버전이 나왔습니다. 저장한 뒤 앱을 다시 열면 바뀝니다'); return; }
+      const look = /^(#\/?)?$|^#\/(jobs|customers|biz|cal|sales|ledger|rcpt|notes|office|orecs|sched|insp|insps|cmps|vworks|voice|mkt|reports|settings)(\?|$)/.test(location.hash); // 보기만 하는 화면
+      const wrote = [...document.querySelectorAll('#view input, #view textarea')].some((x) => x.type !== 'file' && (x.value !== x.defaultValue || x.checked !== x.defaultChecked));
+      if (!look || wrote || runSync.busy || claudePc.job || document.querySelector('input:focus, textarea:focus')) { toast('새 버전이 나왔습니다. 저장한 뒤 앱을 다시 열면 바뀝니다'); return; }
       reloaded = true; location.reload();
     });
   }

@@ -137,6 +137,16 @@ ${chans.map(([k]) => one(k)).join('\n\n')}
 
 /* ⚡ 정보형 완전 자동: 주제만 넣으면 구글 스크립트가 클라우드플레어 AI로 글(1,500자 이상)·그림(5~10장)을 만들어 구글 블로그에 올린다.
  * 글·그림 만들기에 1~4분 걸려서 시트 연결을 6분까지 기다린다(보통 연결은 40초). */
+// 보낸 뒤 답을 못 받은 일을 이 기기에 적어 둔다 — 느린 인터넷에서 다시 눌러 같은 글이 두 번 올라가지 않게 먼저 묻는다. 확실한 답(성공·거절)을 받으면 지운다
+const baSent = {
+  set(act, k) { try { localStorage.setItem('onelife-sent-' + act, JSON.stringify({ k, at: Date.now() })); } catch { /* 무시 */ } },
+  clear(act) { try { localStorage.removeItem('onelife-sent-' + act); } catch { /* 무시 */ } },
+  ok(act, k, where) { // 보내도 되면 true
+    let s = null; try { s = JSON.parse(localStorage.getItem('onelife-sent-' + act) || 'null'); } catch { /* 무시 */ }
+    const min = s && s.k === k ? Math.round((Date.now() - s.at) / 60000) : 999;
+    return min > 180 || confirm(`같은 내용을 ${min ? min + '분 전에' : '방금'} 보냈는데 끝났다는 답을 아직 못 받았습니다. 이미 올라갔을 수 있습니다.\n\n먼저 확인할 곳: ${where}\n\n그래도 한 번 더 보낼까요?`);
+  },
+};
 async function baLongCall(action, extra, ms = 360000) {
   const cfg = await getSetting('sheet', {});
   if (!cfg.url || !cfg.key) throw new Error('설정에서 시트 웹 앱 주소와 비밀 키를 먼저 넣어 주세요');
@@ -144,10 +154,11 @@ async function baLongCall(action, extra, ms = 360000) {
   try {
     const r = await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ key: cfg.key, kind: '연결 테스트', action, ...extra }), signal: ac.signal });
     const t = await r.text();
-    if (!t.trim().startsWith('{')) throw new Error(/Authorization needed/i.test(t) ? '구글 스크립트 권한 허용이 필요합니다(편집기에서 setupBlogAuto 실행 → 허용)' : '시트 응답을 읽지 못했습니다');
+    if (!t.trim().startsWith('{')) throw Object.assign(new Error(/Authorization needed/i.test(t) ? '구글 스크립트 권한 허용이 필요합니다(편집기에서 setupBlogAuto 실행 → 허용)' : r.ok ? '시트 응답을 읽지 못했습니다' : `구글 서버가 잠깐 답을 못 했습니다(${r.status}). 이미 올라갔을 수 있으니 발행 현황을 먼저 확인하세요`), { sent: !/Authorization needed/i.test(t) });
     const d = JSON.parse(t); if (!d.ok) throw new Error(d.error || '실패'); return d;
   } catch (e) {
-    if (e.name === 'AbortError') throw new Error('6분이 지나도 끝나지 않았습니다. 잠시 뒤 발행 현황(시트 발행대기)을 확인하세요 — 서버에서는 계속 만들고 있을 수 있습니다');
+    if (e.name === 'AbortError') throw Object.assign(new Error('6분이 지나도 끝나지 않았습니다. 잠시 뒤 발행 현황(시트 발행대기)을 확인하세요 — 서버에서는 계속 만들고 있을 수 있습니다'), { sent: true });
+    if (e.name === 'TypeError') throw navigator.onLine === false ? new Error('인터넷이 끊겨 있습니다. 연결한 뒤 다시 눌러 주세요') : Object.assign(new Error('인터넷이 끊겨 결과를 받지 못했습니다. 서버에서는 계속 만들고 있을 수 있으니, 다시 누르기 전에 발행 현황(시트 발행대기)을 먼저 확인하세요'), { sent: true });
     throw e;
   } finally { clearTimeout(timer); }
 }
@@ -203,25 +214,33 @@ function baAutoUI(box, cfg, getKw) {
     if (!c) { alert('올릴 블로그를 먼저 고르세요(🔄 불러오기).'); return; }
     if (c.id === 'tistory') { alert('티스토리는 자동 발행이 막혀 있어 예약은 구글 블로그만 됩니다. 티스토리는 ⚡ 버튼으로 하나씩 만들어 붙여넣어 주세요.'); return; }
     if (!lines.length) { toast('주제를 한 줄에 하나씩 넣으세요'); return; }
+    const go = box.querySelector('#auQGo'), key = c.id + '|' + lines.join('\n');
+    if (!baSent.ok('queue', key, '아래 [진행 현황] 단추')) return;
+    go.disabled = true; baSent.set('queue', key);
     try {
       const d = await callSheet('queueInfoPosts', { append: true, items: lines.map((t) => ({ topic: t, blogId: c.id, blogTopic: c.topic || '생활 꿀팁', category: c.category || '생활꿀팁', photos: 5, min: 1500, contact: cfg.contact })) });
       if (!d.ok) throw new Error(d.error || '실패');
+      baSent.clear('queue');
       box.querySelector('#auQ').value = ''; toast(`${d.queued}편 예약 · 전체 남은 ${d.left}편`);
-      showQ(await callSheet('infoQueueStatus', {}));
-    } catch (e) { alert('예약 실패: ' + e.message); }
+      try { showQ(await callSheet('infoQueueStatus', {})); } catch { /* 예약은 됐음 — 현황만 못 받음 */ }
+    } catch (e) { if (!e.sent) baSent.clear('queue'); alert(e.sent ? '예약됐는지 답을 받지 못했습니다. [진행 현황]을 먼저 눌러 확인하고, 없을 때만 다시 누르세요.\n\n(' + e.message + ')' : '예약 실패: ' + e.message); }
+    finally { go.disabled = false; }
   };
   box.querySelector('#auQSt').onclick = async () => { try { showQ(await callSheet('infoQueueStatus', {})); } catch (e) { alert(e.message); } };
   box.querySelector('#auMode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; st.mode = b.dataset.m; box.querySelectorAll('#auMode .chip').forEach((x) => x.classList.toggle('on', x === b)); getSetting('blogAuto', {}).then((c) => setSetting('blogAuto', { ...c, autoMode: st.mode })); };
   box.querySelector('#auGo').onclick = async () => {
-    const topic = getKw(), out = box.querySelector('#auOut'), btn = box.querySelector('#auGo');
+    const topic = getKw(), btn = box.querySelector('#auGo'); let out = box.querySelector('#auOut');
+    const live = () => (out.isConnected ? out : $('#auOut') || out); // 기다리는 동안 화면이 다시 그려졌으면 새 칸에 보여 준다
     if (!topic) { toast('① 칸의 대표 키워드에 글 주제를 넣으세요'); return; }
     const blog = cur(); if (!blog) { alert('올릴 블로그를 먼저 고르세요(🔄 불러오기 또는 ⚙️ 기본 정보의 구글 블로그 ID).'); return; }
-    const isTs = blog.id === 'tistory';
+    const isTs = blog.id === 'tistory', key = blog.id + '|' + topic;
+    if (!isTs) { if (!baSent.ok('auto', key, "맨 위 '📅 오늘 발행' → 발행 현황 [새로고침]")) return; baSent.set('auto', key); }
     btn.disabled = true; const t0 = Date.now();
-    const tick = setInterval(() => { out.innerHTML = `<div class="muted" style="margin-top:6px">⏳ 만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (글 → 그림 ${box.querySelector('#auN').value}장 → ${isTs ? '티스토리용 정리' : '구글 블로그'})</div>`; }, 1000);
+    const tick = setInterval(() => { live().innerHTML = `<div class="muted" style="margin-top:6px">⏳ 만드는 중… ${Math.round((Date.now() - t0) / 1000)}초 (글 → 그림 ${box.querySelector('#auN').value}장 → ${isTs ? '티스토리용 정리' : '구글 블로그'})</div>`; }, 1000);
     try {
       const d = await baLongCall('autoInfoPost', { topic, blogId: isTs ? ((blogs[0] || {}).id || cfg.bloggerId || '1') : blog.id, blogTopic: blog.topic || cfg.infoTopic, category: blog.category || '생활꿀팁', contact: cfg.contact, photos: +box.querySelector('#auN').value, min: Math.max(1500, +box.querySelector('#auMin').value || 1500), mode: isTs ? 'make' : st.mode, flux: !isTs });
-      clearInterval(tick);
+      clearInterval(tick); out = live(); if (!isTs && !d.pending) baSent.clear('auto');
+      if (!out.isConnected) toast('자동 글을 만들었습니다: ' + d.title);
       if (d.pending) { // v0.21.0: 그림은 집 PC FLUX가 그리는 중 → 서버가 다 되면(최대 25분) 자동으로 올림
         out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ 글 완성 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${Number(d.chars || 0).toLocaleString()}자(공백 빼고) · 그림 ${d.wanted}장은 <b>집 PC FLUX</b>가 그리고 두 번 확인하는 중이에요.<br>보통 10~25분 뒤 자동으로 ${d.publish ? '공개 발행' : '임시저장'}됩니다. 빠진 그림은 클라우드플레어로 채워요.<br><span class="muted">결과: 시트 '발행대기' 탭</span></div>`;
         return;
@@ -247,7 +266,7 @@ function baAutoUI(box, cfg, getKw) {
         return;
       }
       out.innerHTML = `<div class="okbox" style="font-weight:400;margin-top:8px">✅ ${d.publish ? '공개 발행' : '임시저장'} 완료 (${d.secs}초)<br><b>${esc(d.title)}</b><br>본문 ${d.chars.toLocaleString()}자(공백 빼고) · 그림 ${d.images}/${d.wanted}장${d.images < d.wanted ? ' (일부 그림 실패)' : ''}<br><a href="${esc(d.url)}" target="_blank" rel="noopener">${d.publish ? '글 보기' : 'Blogger에서 확인·공개하기'}</a></div>`;
-    } catch (e) { clearInterval(tick); out.innerHTML = `<div class="errbox" style="margin-top:6px">${esc(e.message)}</div>`; }
+    } catch (e) { clearInterval(tick); out = live(); if (!isTs && !e.sent) baSent.clear('auto'); if (!out.isConnected) toast('자동 글: ' + e.message); out.innerHTML = `<div class="errbox" style="margin-top:6px">${esc(e.message)}</div>`; }
     finally { btn.disabled = false; }
   };
 }
@@ -256,12 +275,13 @@ function baAutoUI(box, cfg, getKw) {
  * 요청문(+사진)을 시트 스크립트(v39 claudeAsk)에 맡기면 집 PC 처리기(클로드글처리기/claude_queue.py)가 사장님 계정 Claude Code로 쓰고,
  * 앱은 claudeGet으로 6초마다 확인해 답 글을 받는다. 집 PC가 꺼져 있으면 바로 오류 → 예전 방식(요청문 복사 → claude.ai)으로. */
 // 클로드 연결: 이 기기에 시트 설정(주소·비밀 키)이 있으면 그것으로, 없으면 다른 기기에서 만든 연결 링크(localStorage 'claudeLink', 글쓰기 전용 코드)로(v0.26.0)
-async function clCall(action, extra) {
+async function clCall(action, extra, ms = 40000) {
   const cfg = await getSetting('sheet', {});
-  if (cfg.url && cfg.key) return callSheet(action, extra);
+  if (cfg.url && cfg.key) return callSheet(action, extra, ms);
   let l = null; try { l = JSON.parse(localStorage.getItem('claudeLink') || 'null'); } catch { /* 무시 */ }
   if (!l || !l.u || !l.t) throw new Error('클로드 연결이 없습니다. ⚙️ 설정에 시트 주소·비밀 키를 넣거나, 다른 기기 ONE LIFE ⚙️ 설정에서 만든 연결 링크를 이 기기에서 한 번 여세요');
-  let t; try { t = await (await fetch(l.u, { method: 'POST', body: JSON.stringify({ ct: l.t, action, ...extra }) })).text(); } catch { throw new Error('인터넷 연결을 확인하세요'); }
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms);
+  let t; try { t = await (await fetch(l.u, { method: 'POST', body: JSON.stringify({ ct: l.t, action, ...extra }), signal: ac.signal })).text(); } catch (e) { throw new Error(e && e.name === 'AbortError' ? `인터넷이 느려 답을 받지 못했습니다(${ms / 1000}초)` : '인터넷 연결을 확인하세요'); } finally { clearTimeout(timer); }
   let d; try { d = JSON.parse(t); } catch { throw new Error(t.trim() === 'denied' ? '연결 코드가 맞지 않습니다. 새 연결 링크를 여세요' : '시트 응답을 읽지 못했습니다'); }
   if (!d.ok) throw new Error(d.error || '시트 오류');
   return d;
@@ -272,7 +292,7 @@ async function claudePc(prompt, blobs, app, onStatus, ms = 20 * 60000) {
     try { const s = await shrink(b, 1280, 0.82); photos.push({ b64: String(await blobToDataURL(s)).split(',')[1], mime: 'image/jpeg' }); } catch { /* 못 여는 사진은 건너뜀 */ }
   }
   if (onStatus) onStatus(`집 PC 클로드에 맡기는 중…${photos.length ? ` (사진 ${photos.length}장)` : ''}`);
-  const a = await clCall('claudeAsk', { prompt, photos, app });
+  const a = await clCall('claudeAsk', { prompt, photos, app }, 120000);
   const t0 = Date.now();
   claudePc.cancel = async () => { claudePc.stop = true; try { await clCall('claudeGet', { id: a.id, cancel: true }); } catch { /* 무시 */ } };
   claudePc.stop = false;

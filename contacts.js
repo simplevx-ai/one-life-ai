@@ -15,8 +15,13 @@ const hasPhone = (s) => PHONE_RX().test(s);
 
 function ctLoadScript(src) {
   return new Promise((res, rej) => {
-    if (document.querySelector(`script[src="${src}"]`)) { res(); return; }
-    const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('도구를 불러오지 못했습니다(인터넷 확인)')); document.head.appendChild(s);
+    const old = document.querySelector(`script[src="${src}"]`);
+    if (old && old.dataset.ok) { res(); return; }
+    if (old) old.remove(); // 지난번에 못 받은 것 — 지우고 다시 받는다
+    const s = document.createElement('script'); s.src = src;
+    const fail = () => { clearTimeout(t); s.remove(); rej(new Error('도구를 불러오지 못했습니다. 인터넷을 확인하고 다시 골라 주세요')); };
+    const t = setTimeout(fail, 40000);
+    s.onload = () => { clearTimeout(t); s.dataset.ok = '1'; res(); }; s.onerror = fail; document.head.appendChild(s);
   });
 }
 const ctPhone = (s) => { const d = digits(s); return /^0\d{8,10}$/.test(d) ? d : ''; };
@@ -76,7 +81,7 @@ async function ctReadFile(file, onMsg) {
   if (/^image\//.test(file.type)) {
     onMsg('사진 글자 읽는 중… (처음엔 한글 글꼴 자료를 받느라 30초~1분 걸릴 수 있음)');
     await ctLoadScript(TESS_URL);
-    const w = await Tesseract.createWorker('kor+eng');
+    const w = await Promise.race([Tesseract.createWorker('kor+eng'), new Promise((_, no) => setTimeout(() => no(new Error('한글 글꼴 자료를 3분 안에 받지 못했습니다. 인터넷을 확인하고 다시 골라 주세요')), 180000))]);
     try { const { data } = await w.recognize(file); return ctParseText(data.text).map((x) => ({ ...x, _ocr: true })); }
     finally { await w.terminate(); }
   }
@@ -191,7 +196,8 @@ async function ctImport(body, cfg) {
     try {
       for (const f of files) { if (/^image\//.test(f.type)) src = '사진'; rows = rows.concat(await ctReadFile(f, (m) => { $('#ctMsg').textContent = `${f.name}: ${m}`; })); }
       $('#ctMsg').textContent = `${rows.length}명 찾음`; show(rows, src);
-    } catch (err) { $('#ctMsg').innerHTML = `<span style="color:var(--red)">${esc(err.message)}</span>`; }
+    } catch (err) { $('#ctMsg').innerHTML = `<span style="color:var(--red)">${esc(err && err.message || '읽지 못했습니다. 인터넷을 확인하고 다시 골라 주세요')}</span>`; }
+    e.target.value = ''; // 같은 파일을 다시 고를 수 있게
   };
   $('#ctPasteGo').onclick = () => show(ctParseText($('#ctPaste').value), '붙여넣기');
   $('#ctClaude').onclick = async () => {
@@ -218,9 +224,11 @@ async function ctFind(body, cfg) {
     const q = $('#fQ').value.trim(), region = $('#fR').value.trim();
     if (!q) { toast('업체명이나 업종을 넣으세요'); return; }
     await setSetting('ctFindLast', { q, region });
+    const go = $('#fGo'); go.disabled = true; // 느릴 때 여러 번 눌러 결과가 겹치지 않게
     $('#fMsg').textContent = '찾는 중…'; $('#fRes').innerHTML = '';
     try {
       const d = await callSheet('place', { q, region });
+      if (!go.isConnected) return; // 다른 화면으로 갔음
       const items = d.items || [];
       $('#fMsg').innerHTML = `${items.length}곳 찾음${(d.notes || []).length ? ' · ' + esc(d.notes.join(' · ')) : ''}`;
       if (!items.length) return;
@@ -229,8 +237,8 @@ async function ctFind(body, cfg) {
       const noPhone = rows.filter((r) => !r.phone).length;
       if (noPhone) $('#fMsg').innerHTML += ` · 전화번호 없는 곳 ${noPhone}곳(체크 빼고 저장 권장)`;
     } catch (e) {
-      $('#fMsg').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>${/unknown action/.test(e.message) ? '<br>구글 스크립트를 새 버전(v6)으로 배포해야 합니다.' : ''}`;
-    }
+      if (go.isConnected) $('#fMsg').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>${/unknown action/.test(e.message) ? '<br>구글 스크립트를 새 버전(v6)으로 배포해야 합니다.' : ''}`;
+    } finally { go.disabled = false; }
   };
 }
 

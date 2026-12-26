@@ -311,10 +311,12 @@ function baHtml(body) {
 
 async function viewBlogAuto() {
   setTitle('블로그 자동 작성', '#/');
+  if (!$('#baAns')) view().innerHTML = '<div class="card muted">불러오는 중…</div>';
   const cfg = await baCfg(), mc = await mktCfg(), rules = await baRules();
   const drafts = await getSetting('blogDrafts', []);
   const cur = drafts.find((x) => x.id === sessionStorage.getItem('baCur')) || null;
   const photos = cur ? (await DB.by('photos', 'jobId', cur.id)).sort((a, b) => (a.order || 0) - (b.order || 0)) : [];
+  if (!/^#\/blogauto/.test(location.hash)) return; // 느려서 기다리는 동안 다른 화면으로 갔으면 덮지 않는다
   const urls = photos.map((p) => URL.createObjectURL(p.blob));
   const needSet = !cfg.type, pre = baPreset(cfg);
   view().innerHTML = `
@@ -389,6 +391,14 @@ async function viewBlogAuto() {
     await setSetting('blogDrafts', [d, ...list.filter((x) => x.id !== id)].slice(0, 30));
     sessionStorage.setItem('baCur', id); return d;
   };
+  // 오래 걸리는 일(클로드 글·AI 그림·올리기)을 기다리는 동안 다른 화면·다른 글로 옮겼을 때: 그 글(id)에 값만 더해 둔다
+  const onDraft = (id) => !!$('#baMemo') && sessionStorage.getItem('baCur') === id;
+  const patchDraft = async (id, x) => { const list = await getSetting('blogDrafts', []); await setSetting('blogDrafts', list.map((d) => (d.id === id ? { ...d, ...x } : d))); };
+  // 다시 그려도 아래 채널별 제목·본문에 고쳐 둔 글은 그대로 둔다
+  const redraw = async () => {
+    const kept = [...document.querySelectorAll('#baOut [data-f]')].filter((x) => x.value !== x.defaultValue).map((x) => [`#baOut [data-k="${x.dataset.k}"][data-f="${x.dataset.f}"]`, x.value, x.defaultValue]);
+    await viewBlogAuto(); kept.forEach(([s, v, was]) => { const x = $(s); if (x && x.defaultValue === was) x.value = v; });
+  };
   $('#baKind').onclick = async (e) => { const b = e.target.closest('[data-k]'); if (!b) return; $('#baKind').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b)); $('#baAutoCard').style.display = b.dataset.k === 'info' ? '' : 'none'; if ($('#baScrCard')) $('#baScrCard').style.display = b.dataset.k === 'info' ? 'none' : ''; await setSetting('blogAuto', { ...cfg, kind: b.dataset.k }); pv(); if (cur) await saveDraft(); };
   baAutoUI($('#baAuto'), cfg, () => $('#baKw').value.trim());
   if ($('#baScr')) $('#baScr').onclick = async (e) => { const b = e.target.closest('[data-k]'); if (!b) return; $('#baScr').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b)); updForm(); pv(); if (cur) await saveDraft(); };
@@ -415,7 +425,7 @@ async function viewBlogAuto() {
       await DB.put('photos', { id: uid(), jobId: d.id, kind: '블로그', order: start + i, blob, createdAt: nowISO() });
     }
     await saveDraft({ n: start + files.length });
-    toast(`사진 ${files.length}장을 넣었습니다`); viewBlogAuto();
+    toast(`사진 ${files.length}장을 넣었습니다`); redraw();
   };
   // 사진 하나 바꾸기(AI 그림 → 실제 사진) — 순서(=[사진n] 번호)는 그대로
   let repId = '';
@@ -424,7 +434,7 @@ async function viewBlogAuto() {
     const f = e.target.files[0], old = photos.find((p) => p.id === repId); if (!f || !old) return;
     let blob; try { blob = await shrink(f, 2000, 0.86); } catch { blob = f; }
     await DB.put('photos', { ...old, kind: '블로그', blob, createdAt: nowISO() });
-    toast(`사진${photos.indexOf(old) + 1}을 바꿨습니다`); viewBlogAuto();
+    toast(`사진${photos.indexOf(old) + 1}을 바꿨습니다`); redraw();
   };
   $('#baShare').onclick = async () => {
     const files = photos.map((p, i) => new File([p.blob], `사진${String(i + 1).padStart(2, '0')}.jpg`, { type: p.blob.type || 'image/jpeg' }));
@@ -462,34 +472,46 @@ async function viewBlogAuto() {
     box.onclick = async (e) => { const t = e.target; const v = t.dataset.ic || (t.dataset.icf && $('#' + t.dataset.icf).value); if (!v) return; try { await navigator.clipboard.writeText(v); toast('복사했습니다'); } catch { prompt('복사해서 쓰세요', v); } };
   }
   // 🎨 AI 그림 → 이 글 사진에 넣기
-  const addAiPhoto = async (blob) => { const d = await saveDraft(); await DB.put('photos', { id: uid(), jobId: d.id, kind: 'AI 생성', order: photos.length, blob, createdAt: nowISO() }); await saveDraft({ n: photos.length + 1 }); toast('AI 그림을 이 글 사진에 넣었습니다'); viewBlogAuto(); };
-  baAiUI($('#baAi'), cfg, addAiPhoto);
+  const addAiPhoto = async (blob, was = '') => { // was = 그리기 시작한 글
+    const here = !was || onDraft(was), id = here ? (await saveDraft()).id : was, n = here ? photos.length : (await DB.by('photos', 'jobId', id)).length;
+    await DB.put('photos', { id: uid(), jobId: id, kind: 'AI 생성', order: n, blob, createdAt: nowISO() });
+    if (!here) { await patchDraft(id, { n: n + 1 }); toast('AI 그림을 그 글 사진에 넣었습니다'); return; }
+    await saveDraft({ n: n + 1 }); toast('AI 그림을 이 글 사진에 넣었습니다'); redraw();
+  };
+  baAiUI($('#baAi'), cfg, (blob) => addAiPhoto(blob));
   // 🔐 계정 메모
   baVaultUI($('#baVault'));
   // 📅 오늘 발행
   $('#baPlanCard').addEventListener('toggle', (e) => { if (e.target.open) { sessionStorage.setItem('baPlanOpen', '1'); baPlanUI($('#baPlan'), cfg); } else sessionStorage.removeItem('baPlanOpen'); });
   if ($('#baPlanCard').open) baPlanUI($('#baPlan'), cfg);
   // 🤖 집 PC 클로드로 바로 쓰기 — 요청문 복사·붙여넣기 없이 ③ 칸까지 자동(v0.25.0)
+  // claudePc.job = 쓰는 중인 글. 다른 화면에 갔다 와도 '쓰는 중'이 이어져 두 번 맡기지 않는다
+  const clBusy = (on) => { const b = $('#baClaude'); if (!b) return; if (on) b.dataset.busy = '1'; else delete b.dataset.busy; b.textContent = on ? '⏹ 멈추기 (클로드가 쓰는 중)' : '🤖 클로드로 바로 쓰기 (집 PC · 내 계정)'; };
+  const clSay = (m) => { const s = $('#baClaudeSt'); if (s) s.textContent = m; };
+  if (claudePc.job) { clBusy(true); clSay('앞에 맡긴 글을 집 PC 클로드가 쓰는 중…'); }
   $('#baClaude').onclick = async () => {
-    const btn = $('#baClaude'), st = $('#baClaudeSt');
+    const btn = $('#baClaude');
     if (btn.dataset.busy) { if (claudePc.cancel) await claudePc.cancel(); return; }
     if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
     if (!chans().length) { toast('올릴 곳을 하나 이상 고르세요'); return; }
     const scrNoPhoto = !!pre && kind() === 'case' && !baType(pre, sk()).photo;
     if (!photos.length && !data().memo && !scrNoPhoto && !(baAiOn(cfg) && data().kw)) { toast('사진이나 메모(또는 대표 키워드)를 넣으세요'); return; }
-    await saveDraft();
+    btn.dataset.busy = '1'; // 저장하는 사이 한 번 더 눌러 두 번 맡기지 않게
+    const id = (await saveDraft()).id;
     const p = baPrompt(cfg, data(), rules);
-    btn.dataset.busy = '1'; btn.textContent = '⏹ 멈추기 (클로드가 쓰는 중)';
+    claudePc.job = id; clBusy(true);
     try {
-      const text = await claudePc(p, photos.map((x) => x.blob), 'ONE LIFE 블로그', (m) => { st.textContent = m; });
-      $('#baAns').value = text; await saveDraft();
-      st.textContent = `✅ 다 썼습니다 (${text.length.toLocaleString()}자). 아래에서 채널별로 확인하세요.`;
+      const text = await claudePc(p, photos.map((x) => x.blob), 'ONE LIFE 블로그', clSay);
+      await patchDraft(id, { answer: text }); // 화면이 어디에 있든 글부터 저장
+      if (!onDraft(id)) { toast("클로드가 글을 다 썼습니다 — 블로그 자동 작성 '지난 글'에 있습니다"); return; }
+      $('#baAns').value = text; if (btn.isConnected) await saveDraft();
+      clSay(`✅ 다 썼습니다 (${text.length.toLocaleString()}자). 아래에서 채널별로 확인하세요.`);
       $('#baParse').click();
       $('#baAns').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
-      st.textContent = '⚠️ ' + e.message + ' — 아래 (예전 방식) 버튼으로 쓸 수 있습니다.';
+      clSay('⚠️ ' + e.message + ' — 아래 (예전 방식) 버튼으로 쓸 수 있습니다.');
       toast(e.message);
-    } finally { delete btn.dataset.busy; btn.textContent = '🤖 클로드로 바로 쓰기 (집 PC · 내 계정)'; }
+    } finally { claudePc.job = ''; clBusy(false); }
   };
   $('#baGo').onclick = async () => {
     if (!cfg.type) { toast('⚙️ 기본 정보에 업종을 먼저 넣으세요'); return; }
@@ -507,16 +529,21 @@ async function viewBlogAuto() {
   // 📷 사진 자리 AI 그림 채우기 — 사진이 없는 글: ===그림=== 설명으로 그려서 이 글 사진(임시저장)에 [사진n] 순서대로 넣는다
   const fillAi = async (pics, box) => {
     const ns = Object.keys(pics).map(Number).sort((a, b) => a - b); if (!ns.length || photos.length) return;
-    const d = await saveDraft(); let done = 0, made = 0;
+    const d = await saveDraft(), run = baAiFill.run || (baAiFill.run = new Set()); let done = 0, made = 0;
+    if (run.has(d.id)) { box.innerHTML = '<div class="muted" style="font-size:13px">🎨 앞에서 시작한 AI 그림을 아직 만드는 중입니다. 다 되면 이 글 사진에 들어갑니다.</div>'; return; } // 다른 화면에 갔다 와서 두 번 만들지 않게
+    run.add(d.id);
+    try {
     box.innerHTML = `<div class="muted" style="font-size:13px">🎨 사진 자리 ${ns.length}곳 AI 그림 만드는 중… 0/${ns.length} (집 PC FLUX 1~4분씩, 꺼져 있으면 클라우드플레어). 이 화면을 닫아도 이미 만든 그림은 저장됩니다.</div>`;
     await baAiFill(pics, async (n, blob, ok) => {
       await DB.put('photos', { id: uid(), jobId: d.id, kind: 'AI 생성', order: n - 1, blob, prompt: pics[n], createdAt: nowISO() });
       done++; if (ok) made++;
       box.innerHTML = `<div class="muted" style="font-size:13px">🎨 AI 그림 ${done}/${ns.length}…</div>`;
     });
-    await saveDraft({ n: ns.length, aiFilled: true });
+    const here = onDraft(d.id);
+    if (here) await saveDraft({ n: ns.length, aiFilled: true }); else await patchDraft(d.id, { n: ns.length, aiFilled: true });
     toast(made === ns.length ? `사진 자리 ${made}곳에 AI 그림을 넣어 임시저장했습니다` : `AI 그림 ${made}/${ns.length}장 — 못 만든 자리는 회색 그림으로 남겼습니다`);
-    viewBlogAuto();
+    if (here) redraw();
+    } finally { run.delete(d.id); }
   };
   const drawOut = (parsed) => {
     const keys = Object.keys(parsed).filter((k) => k !== 'check' && k !== 'pics');
@@ -543,7 +570,7 @@ async function viewBlogAuto() {
       const c = e.target.closest('[data-copy]'), w = e.target.closest('[data-write]'), p = e.target.closest('[data-post]'), rc = e.target.closest('[data-rich]');
       const ai = e.target.closest('[data-aiimg]'), alt = e.target.closest('[data-alt]');
       if (alt) { $(`#baOut input[data-k="${alt.dataset.k}"][data-f="title"]`).value = alt.dataset.alt; alt.parentNode.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === alt)); return; }
-      if (ai) { const pr = (parsed[ai.dataset.k] || {}).img; if (!pr) return; ai.disabled = true; ai.textContent = '그리는 중…'; try { await addAiPhoto(await baAiImage(pr, true)); } catch (err) { ai.disabled = false; ai.textContent = '🎨 다시 시도'; alert(err.message); } }
+      if (ai) { const pr = (parsed[ai.dataset.k] || {}).img; if (!pr) return; ai.disabled = true; ai.textContent = '그리는 중…'; try { const was = sessionStorage.getItem('baCur') || ''; await addAiPhoto(await baAiImage(pr, true), was); } catch (err) { ai.disabled = false; ai.textContent = '🎨 다시 시도'; alert(err.message); } }
       if (rc) { const ok = await baCopyRich(val(rc.dataset.k, 'body'), rc.dataset.k); toast(ok ? '서식째 복사했습니다. 글쓰기 본문에 붙여넣으세요' : '이 브라우저는 서식 복사가 안 돼 글만 복사했습니다'); }
       if (c) { try { await navigator.clipboard.writeText(val(c.dataset.k, c.dataset.copy)); toast('복사했습니다'); } catch { prompt('복사해서 쓰세요', val(c.dataset.k, c.dataset.copy)); } }
       if (w) {
@@ -554,6 +581,8 @@ async function viewBlogAuto() {
       }
       if (p) {
         if (!cfg.bloggerId) { alert('⚙️ 기본 정보에 구글 블로그 ID를 넣어 주세요(Blogger 대시보드 주소의 숫자).'); return; }
+        const id = sessionStorage.getItem('baCur') || '', title = val('blogger', 'title');
+        if (!baSent.ok('blogger', id, 'Blogger 글 목록의 임시글')) return;
         p.disabled = true; p.textContent = '올리는 중…';
         try {
           const tags = val('blogger', 'tags').split(/[,#]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
@@ -561,24 +590,27 @@ async function viewBlogAuto() {
           let body = val('blogger', 'body'), imgs = [];
           const used = [...new Set((body.match(/\[사진\s*(\d+)\]/g) || []).map((x) => +x.replace(/\D/g, '')))].filter((n) => photos[n - 1]);
           if (used.length) {
-            let can = false; try { can = !!(await callSheet('ping')).blogImgs; } catch { /* 무시 */ }
+            let can = false; try { can = !!(await callSheet('ping')).blogImgs; } catch (x) { throw x.sent ? new Error('인터넷이 느려 올리지 못했습니다. 아직 올라가지 않았으니 잠시 뒤 다시 눌러 주세요') : x; } // 연결이 안 되면 사진을 빼고 올리지 말고 멈춘다
             if (can) {
               p.textContent = `사진 ${used.length}장 준비 중…`;
               for (const n of used.slice(0, 10)) {
                 const ph = photos[n - 1]; let b; try { b = await shrink(ph.blob, 1200, 0.82); } catch { b = ph.blob; }
                 const b64 = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.readAsDataURL(b); });
-                imgs.push({ n, b64, alt: ph.kind === 'AI 생성' ? 'AI 생성 이미지' : (val('blogger', 'title') + ' 사진' + n) });
+                imgs.push({ n, b64, alt: ph.kind === 'AI 생성' ? 'AI 생성 이미지' : (title + ' 사진' + n) });
               }
               body = body.split('\n').map((l) => { const m = l.trim().match(/^\[사진\s*(\d+)\]\s*(.*)$/); return m && imgs.some((x) => x.n === +m[1]) ? `@@IMG${m[1]}@@${m[2] ? '\n' + m[2] : ''}` : l; }).join('\n');
               p.textContent = '올리는 중…';
             } else toast('시트 스크립트가 옛 버전이라 사진은 빼고 올립니다');
           }
-          const d = await callSheet('blogger', { blogId: cfg.bloggerId, title: val('blogger', 'title'), html: baRich(body, 'blogger'), labels: tags, imgs });
+          baSent.set('blogger', id);
+          const d = await callSheet('blogger', { blogId: cfg.bloggerId, title, html: baRich(body, 'blogger'), labels: tags, imgs }, 180000); // 사진까지 올리면 오래 걸려 3분까지 기다림
+          baSent.clear('blogger');
           p.textContent = `✅ 임시저장 완료${d.imgs ? ` (사진 ${d.imgs}장)` : ''} — Blogger에서 확인`; if (d.url) window.open(d.url, '_blank', 'noopener');
-          await saveDraft({ bloggerDraft: d.id || true });
+          if (onDraft(id)) await saveDraft({ bloggerDraft: d.id || true }); else { await patchDraft(id, { bloggerDraft: d.id || true }); toast('구글 블로그에 임시저장했습니다'); }
         } catch (err) {
+          if (!err.sent) baSent.clear('blogger');
           p.disabled = false; p.textContent = '🔵 다시 시도';
-          alert(/unknown action/.test(err.message) ? '구글 스크립트를 새 버전(v6)으로 배포해야 합니다.' : /권한|auth|permission|403/i.test(err.message) ? '구글 블로그 권한이 없습니다. 구글 스크립트 편집기에서 authBlogger를 한 번 실행해 허용해 주세요.\n\n' + err.message : err.message);
+          alert(err.sent ? '올라갔는지 답을 받지 못했습니다. Blogger 글 목록(임시글)에 이 글이 있는지 먼저 보고, 없을 때만 다시 눌러 주세요.\n\n(' + err.message + ')' : /unknown action/.test(err.message) ? '구글 스크립트를 새 버전(v6)으로 배포해야 합니다.' : /권한|auth|permission|403/i.test(err.message) ? '구글 블로그 권한이 없습니다. 구글 스크립트 편집기에서 authBlogger를 한 번 실행해 허용해 주세요.\n\n' + err.message : err.message);
         }
       }
     };
